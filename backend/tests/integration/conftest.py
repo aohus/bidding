@@ -4,12 +4,12 @@ TEST_DATABASE_URL (alembic upgrade head 가 적용된 DB) 이 없으면 전부 s
 각 테스트는 바깥 트랜잭션 안에서 돌고 끝나면 롤백되므로 데이터가 남지 않는다.
 전용 빈 DB 를 쓸 것 — 커밋된 공고/동기화 로그가 있으면 matcher 테스트가 오염된다.
 
-    docker run -d --name bidalerts-pg -e POSTGRES_PASSWORD=postgres \\
+    export PGPASS=<임의의 로컬 비밀번호>
+    docker run -d --name bidalerts-pg -e POSTGRES_PASSWORD="$PGPASS" \\
         -e POSTGRES_DB=bidding_db -p 55432:5432 postgres:14.15-alpine
-    DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:55432/bidding_db \\
-        alembic upgrade head
-    TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:55432/bidding_db \\
-        pytest tests/integration
+    export TEST_DATABASE_URL="postgresql+asyncpg://postgres:$PGPASS@localhost:55432/bidding_db"
+    DATABASE_URL="$TEST_DATABASE_URL" alembic upgrade head
+    pytest tests/integration
 """
 import os
 import uuid
