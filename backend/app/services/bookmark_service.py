@@ -148,7 +148,13 @@ def _dashboard_bulk_upsert_sql(
         LEFT JOIN bid_notices n
           ON n.bid_ntce_no = b.bid_notice_no
          AND n.bid_ntce_ord = COALESCE(NULLIF(b.bid_notice_ord, ''), '000')
-        LEFT JOIN bid_opening_results r
+        -- 에러 캐시는 JSON 'null' 로 저장된다 (SQL NULL 아님). 배열이 아니면
+        -- NULL 로 정규화해야 jsonb_array_length/elements 가 스칼라에서 터지지 않는다.
+        LEFT JOIN (
+            SELECT bid_ntce_no, bid_ntce_ord,
+                   CASE WHEN jsonb_typeof(data) = 'array' THEN data END AS data
+            FROM bid_opening_results
+        ) r
           ON r.bid_ntce_no = b.bid_notice_no
          AND r.bid_ntce_ord = COALESCE(NULLIF(b.bid_notice_ord, ''), '000')
         LEFT JOIN LATERAL (
