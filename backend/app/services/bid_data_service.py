@@ -127,6 +127,43 @@ def _region_exists(model, name_col, location_name: str):
     )
 
 
+def _split_terms(value: Optional[str]) -> List[str]:
+    return [t.strip() for t in (value or "").split(",") if t.strip()]
+
+
+def _ilike_any(column, terms: List[str]):
+    return or_(*[column.ilike(f"%{escape_like(t)}%", escape="\\") for t in terms])
+
+
+def _same_notice(model):
+    return and_(
+        model.bid_ntce_no == BidNotice.bid_ntce_no,
+        model.bid_ntce_ord == BidNotice.bid_ntce_ord,
+    )
+
+
+def _license_matches(lic, industries: List[str]):
+    return or_(
+        _ilike_any(lic.lcns_lmt_nm, industries),
+        _ilike_any(lic.permsn_indstryty_list, industries),
+    )
+
+
+def _main_field_condition(mfrc_terms: List[str], industries: List[str]):
+    """주력분야 필터 조건. industries 가 있으면 그 업종의 면허 행만 본다."""
+    scoped = aliased(BidLicenseLimit)
+    scope = [_same_notice(scoped)]
+    if industries:
+        scope.append(_license_matches(scoped, industries))
+    raw = func.coalesce(scoped.indstryty_mfrc_fld_list, "")
+    unspecified = func.btrim(raw, "[] ") == ""
+    any_scoped_row = exists(select(scoped.bid_ntce_no).where(*scope))
+    acceptable_row = exists(
+        select(scoped.bid_ntce_no).where(*scope, or_(unspecified, _ilike_any(raw, mfrc_terms)))
+    )
+    return or_(~any_scoped_row, acceptable_row)
+
+
 class BidDataService:
     """DB 기반 입찰 데이터 서비스"""
 
@@ -201,21 +238,31 @@ class BidDataService:
             )
             query = query.where(or_(no_region, has_matching_region))
 
-        # 가산지역 / 공동도급의무지역 필터 (소재지 미등록 시 무시)
-        for flag, label, model, col in (
-            (params.incntvRgnOnly, "incntvRgnOnly", BidIncntvRgn,
-             BidIncntvRgn.incntv_rgn_nm),
-            (params.jntcontrctDutyRgnOnly, "jntcontrctDutyRgnOnly",
-             BidJntcontrctDutyRgn, BidJntcontrctDutyRgn.jntcontrct_duty_rgn_nm),
-        ):
-            if not flag:
-                continue
-            if not location_name:
-                logger.info(
-                    f"{label} ignored: user has no registered location"
+        # 가산지역: 내 소재지가 가산지역인 공고만 / 공동도급의무지역: 의무지역이 없는
+        # 공고는 통과, 있으면 내 소재지가 포함될 때만 (소재지 미등록 시 둘 다 무시)
+        if (params.incntvRgnOnly or params.jntcontrctDutyRgnOnly) and not location_name:
+            logger.info("region flags ignored: user has no registered location")
+        elif location_name:
+            if params.incntvRgnOnly:
+                query = query.where(
+                    _region_exists(BidIncntvRgn, BidIncntvRgn.incntv_rgn_nm, location_name)
                 )
-                continue
-            query = query.where(_region_exists(model, col, location_name))
+            if params.jntcontrctDutyRgnOnly:
+                DutyAlias = aliased(BidJntcontrctDutyRgn)
+                has_duty = exists(
+                    select(DutyAlias.bid_ntce_no).where(
+                        DutyAlias.bid_ntce_no == BidNotice.bid_ntce_no,
+                        DutyAlias.bid_ntce_ord == BidNotice.bid_ntce_ord,
+                    )
+                )
+                query = query.where(or_(
+                    ~has_duty,
+                    _region_exists(
+                        BidJntcontrctDutyRgn,
+                        BidJntcontrctDutyRgn.jntcontrct_duty_rgn_nm,
+                        location_name,
+                    ),
+                ))
 
         # 업종명 필터 (면허제한명 + 허용업종목록 기반, EXISTS)
         # 엄격 필터: 지정한 업종에 매칭되는 공고만 남긴다. 허용업종 정보가
@@ -223,47 +270,34 @@ class BidDataService:
         # sentinel 행이 실제로 존재해 탈출구가 정상 동작하지만, 면허제한은
         # 정보 없는 공고에 행 자체가 없어 탈출구가 "정보 없음=모두 통과"로
         # 새기 때문에 업종 필터에서는 탈출구를 두지 않는다.)
-        industries = [
-            i.strip() for i in (params.indstrytyNm or "").split(",") if i.strip()
-        ]
+        industries = _split_terms(params.indstrytyNm)
         if industries:
             LicAlias = aliased(BidLicenseLimit)
-            industry_conditions = []
-            for ind in industries:
-                pattern = f"%{escape_like(ind)}%"
-                industry_conditions.append(
-                    LicAlias.lcns_lmt_nm.ilike(pattern, escape="\\")
-                )
-                industry_conditions.append(
-                    LicAlias.permsn_indstryty_list.ilike(pattern, escape="\\")
-                )
-            has_matching_industry = exists(
+            query = query.where(exists(
                 select(LicAlias.bid_ntce_no).where(
-                    LicAlias.bid_ntce_no == BidNotice.bid_ntce_no,
-                    LicAlias.bid_ntce_ord == BidNotice.bid_ntce_ord,
-                    or_(*industry_conditions),
+                    _same_notice(LicAlias),
+                    _license_matches(LicAlias, industries),
                 )
-            )
-            if params.includeSubsiCnstty:
-                SubAlias = aliased(BidSubsiCnstty)
-                subsi_conditions = [
-                    SubAlias.subsi_cnstty_nm.ilike(
-                        f"%{escape_like(ind)}%", escape="\\"
-                    )
-                    for ind in industries
-                ]
-                has_matching_subsi = exists(
-                    select(SubAlias.bid_ntce_no).where(
-                        SubAlias.bid_ntce_no == BidNotice.bid_ntce_no,
-                        SubAlias.bid_ntce_ord == BidNotice.bid_ntce_ord,
-                        or_(*subsi_conditions),
-                    )
+            ))
+
+        # 부공종 필터: 업종 AND 부공종
+        subsi_terms = _split_terms(params.subsiCnsttyNm)
+        if subsi_terms:
+            SubAlias = aliased(BidSubsiCnstty)
+            query = query.where(exists(
+                select(SubAlias.bid_ntce_no).where(
+                    _same_notice(SubAlias),
+                    _ilike_any(SubAlias.subsi_cnstty_nm, subsi_terms),
                 )
-                query = query.where(
-                    or_(has_matching_industry, has_matching_subsi)
-                )
-            else:
-                query = query.where(has_matching_industry)
+            ))
+
+        # 주력분야 필터. 업종이 통합돼(예: 조경식재ㆍ시설물공사업) 업종만으로는
+        # 식재/시설물을 구분할 수 없어 면허 주력분야('[1^조경식재공사]')로 거른다.
+        # 업종에 맞는 면허 행 중 주력분야가 비었거나 입력값을 포함하는 행이 있으면 통과.
+        # 면허제한 정보가 아예 없는 공고도 '주력분야 미지정' 으로 보고 통과.
+        mfrc_terms = _split_terms(params.mfrcFldNm)
+        if mfrc_terms:
+            query = query.where(_main_field_condition(mfrc_terms, industries))
 
         # 추정가격 범위 필터
         if params.presmptPrceBgn:

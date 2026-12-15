@@ -35,7 +35,6 @@ BOOL_KEYS = (
     "useLocationFilter",
     "incntvRgnOnly",
     "jntcontrctDutyRgnOnly",
-    "includeSubsiCnstty",
 )
 
 
@@ -78,8 +77,10 @@ def build_search_params(
 
     프론트(SearchForm.getCurrentFilters)가 저장하는 키:
       regions[] -> prtcptLmtRgnNm, industries[] -> indstrytyNm,
+      mfrcFlds[] -> mfrcFldNm (주력분야), subsiCnsttys[] -> subsiCnsttyNm (부공종),
       priceStart/priceEnd -> presmptPrceBgn/End, excludeClosed -> bidClseExcpYn,
-      cnstrtsiteRgnNm, useLocationFilter 및 신규 플래그 3종(키 이름 동일).
+      cnstrtsiteRgnNm, useLocationFilter 및 지역 플래그 2종(키 이름 동일).
+      폐기된 includeSubsiCnstty 는 무시한다.
     알 수 없는 키는 무시하고, 기간/페이지 크기는 저장값으로 덮어쓸 수 없다.
     알림은 '새 공고' 기준이므로 항상 공고게시일시(inqryDiv=1)로 조회한다.
     """
@@ -93,6 +94,8 @@ def build_search_params(
         prtcptLmtRgnNm=_str_list(cond.get("regions")),
         cnstrtsiteRgnNm=site.strip() or None if isinstance(site, str) else None,
         indstrytyNm=_str_list(cond.get("industries")),
+        mfrcFldNm=_str_list(cond.get("mfrcFlds")),
+        subsiCnsttyNm=_str_list(cond.get("subsiCnsttys")),
         presmptPrceBgn=_price(cond.get("priceStart")),
         presmptPrceEnd=_price(cond.get("priceEnd")),
         bidClseExcpYn=_exclude_closed(cond.get("excludeClosed")),

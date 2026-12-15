@@ -18,8 +18,12 @@ class BidSearchParams(BaseModel):
     orderBy: Optional[str] = None  # 정렬 컬럼 (rgstDt, bidClseDt, presmptPrce, bdgtAmt)
     orderDir: Optional[str] = None  # asc or desc
     incntvRgnOnly: Optional[bool] = None  # 가산지역 해당 공고만 (소재지 등록 시)
-    jntcontrctDutyRgnOnly: Optional[bool] = None  # 공동도급의무지역 해당 공고만
-    includeSubsiCnstty: Optional[bool] = None  # 부공종 정보 포함
+    # 공동도급의무지역: 의무지역이 없는 공고 + 의무지역에 내 소재지가 포함된 공고 (소재지 등록 시)
+    jntcontrctDutyRgnOnly: Optional[bool] = None
+    # 폐기: 업종 단어로 부공종을 매칭해 엉뚱한 공고가 섞였다. 무시한다 → subsiCnsttyNm 사용
+    includeSubsiCnstty: Optional[bool] = None
+    subsiCnsttyNm: Optional[str] = None  # 부공종(업종명) 쉼표구분 — 업종 AND 부공종
+    mfrcFldNm: Optional[str] = None  # 면허 주력분야 쉼표구분 — 해당 주력분야이거나 주력분야 미지정
     numOfRows: int = 100
     pageNo: int = 1
 

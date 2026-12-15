@@ -580,16 +580,25 @@ class TestNewSearchFilters:
         assert "경기도" not in sql
 
     @pytest.mark.asyncio
-    async def test_industry_with_subsi_is_or(self, service):
+    async def test_legacy_subsi_flag_is_ignored(self, service):
+        """예전 플래그는 업종 단어로 부공종을 매칭해 엉뚱한 공고가 섞였다 → 무시."""
         db = search_db(None)
         await service.search_from_db(
             db, base_params(indstrytyNm="도장", includeSubsiCnstty=True)
         )
         sql = notice_query_sql(db)
         assert "bid_license_limits" in sql
-        assert "bid_subsi_cnsttys" in sql
+        assert "bid_subsi_cnsttys" not in sql
+
+    @pytest.mark.asyncio
+    async def test_subsi_terms_are_and_with_industry(self, service):
+        db = search_db(None)
+        await service.search_from_db(
+            db, base_params(indstrytyNm="건축", subsiCnsttyNm="조경")
+        )
+        sql = notice_query_sql(db)
+        assert "bid_license_limits" in sql
         assert "subsi_cnstty_nm ILIKE" in sql
-        assert ") OR (EXISTS" in sql.replace("\n", "") or "OR (EXISTS" in sql.replace("\n", "") or "OR EXISTS" in sql.replace("\n", "")
 
     @pytest.mark.asyncio
     async def test_industry_without_flag_has_no_subsi(self, service):
@@ -606,9 +615,7 @@ class TestNewSearchFilters:
     @pytest.mark.asyncio
     async def test_subsi_escapes_like(self, service):
         db = search_db(None)
-        await service.search_from_db(
-            db, base_params(indstrytyNm="50%", includeSubsiCnstty=True)
-        )
+        await service.search_from_db(db, base_params(subsiCnsttyNm="50%"))
         stmt = next(
             c.args[0] for c in db.execute.await_args_list
             if "FROM bid_notices" in sql_of(c.args[0]) and "count(" not in sql_of(c.args[0]).lower()
