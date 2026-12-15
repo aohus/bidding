@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { toTagList } from '@/lib/searchFilters';
 import { BidSearchParams, BidItem, BidAValueItem } from '@/types/bid';
 import SearchForm from '@/components/SearchForm';
 import BidTable, { BookmarkInfo } from '@/components/BidTable';
@@ -199,7 +200,8 @@ export default function Index() {
             useLocationFilter: (saved.useLocationFilter as boolean) || undefined,
             incntvRgnOnly: (saved.incntvRgnOnly as boolean) || undefined,
             jntcontrctDutyRgnOnly: (saved.jntcontrctDutyRgnOnly as boolean) || undefined,
-            includeSubsiCnstty: (saved.includeSubsiCnstty as boolean) || undefined,
+            mfrcFldNm: toTagList(saved.mfrcFlds, saved.mfrcFldNm).join(',') || undefined,
+            subsiCnsttyNm: toTagList(saved.subsiCnsttys, saved.subsiCnsttyNm).join(',') || undefined,
           };
         }
       } catch {

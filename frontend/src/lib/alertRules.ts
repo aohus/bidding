@@ -26,8 +26,8 @@ export const ALERT_RULE_FIELDS: AlertRuleField[] = [
   {
     key: 'mainCnstyInclude',
     label: '주공종 포함',
-    placeholder: '예: 조경식재공사, 나무병원',
-    help: '주공종이 이 중 하나이거나, 아래 업종 포함에 맞으면 알림',
+    placeholder: '예: 조경식재ㆍ시설물공사업',
+    help: '주공종(업종명)이 이 중 하나이거나, 아래 업종 포함에 맞으면 알림. 식재/시설물 구분은 검색 조건의 주력분야로',
   },
   {
     key: 'industryInclude',
@@ -38,8 +38,8 @@ export const ALERT_RULE_FIELDS: AlertRuleField[] = [
   {
     key: 'mainCnstyExclude',
     label: '주공종 제외',
-    placeholder: '예: 조경시설물',
-    help: '주공종이 이 중 하나면 제외 (포함 규칙보다 우선)',
+    placeholder: '예: 토목공사업',
+    help: '주공종(업종명)이 이 중 하나면 제외 (포함 규칙보다 우선)',
   },
   {
     key: 'excludeDocKeywords',

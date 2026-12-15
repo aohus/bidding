@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { toTagList } from '@/lib/searchFilters';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -62,10 +63,12 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
   const [isLocationDialogOpen, setIsLocationDialogOpen] = useState(false);
   const [locationInput, setLocationInput] = useState('');
 
-  // 가산지역·공동도급의무지역(소재지 기준) / 부공종 포함 옵션
+  // 가산지역·공동도급의무지역(소재지 기준) 옵션
   const [incntvRgnOnly, setIncntvRgnOnly] = useState(false);
   const [jntcontrctDutyRgnOnly, setJntcontrctDutyRgnOnly] = useState(false);
-  const [includeSubsiCnstty, setIncludeSubsiCnstty] = useState(false);
+  // 업종 세부: 주력분야(업종이 통합돼 식재/시설물 등을 구분), 부공종(업종 AND 부공종)
+  const [mfrcFlds, setMfrcFlds] = useState<string[]>([]);
+  const [subsiCnsttys, setSubsiCnsttys] = useState<string[]>([]);
 
   // 소재지 정보 로드
   useEffect(() => {
@@ -193,7 +196,9 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
       const isRegionFlagBlocked = isLocationLoaded && !userLocation;
       setIncntvRgnOnly(!isRegionFlagBlocked && filters.incntvRgnOnly === true);
       setJntcontrctDutyRgnOnly(!isRegionFlagBlocked && filters.jntcontrctDutyRgnOnly === true);
-      setIncludeSubsiCnstty(filters.includeSubsiCnstty === true);
+      // 이전 저장 조건의 includeSubsiCnstty 는 폐기됐으므로 무시한다
+      setMfrcFlds(toTagList(filters.mfrcFlds, filters.mfrcFldNm));
+      setSubsiCnsttys(toTagList(filters.subsiCnsttys, filters.subsiCnsttyNm));
   };
 
   const loadPreferences = async () => {
@@ -247,7 +252,8 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
     // 이메일 알림 스케줄러가 search_conditions에서 이 키 이름 그대로 읽는다 (=== true만 반영)
     incntvRgnOnly,
     jntcontrctDutyRgnOnly,
-    includeSubsiCnstty,
+    mfrcFlds,
+    subsiCnsttys,
   });
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -283,7 +289,8 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
       useLocationFilter: useLocationFilter || undefined,
       incntvRgnOnly: incntvRgnOnly || undefined,
       jntcontrctDutyRgnOnly: jntcontrctDutyRgnOnly || undefined,
-      includeSubsiCnstty: includeSubsiCnstty || undefined,
+      mfrcFldNm: mfrcFlds.length > 0 ? mfrcFlds.join(',') : undefined,
+      subsiCnsttyNm: subsiCnsttys.length > 0 ? subsiCnsttys.join(',') : undefined,
     };
 
     // Always start from page 1 when submitting a new search
@@ -460,6 +467,30 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
             </div>
 
             <div className="space-y-2">
+              <Label>주력분야 (선택)</Label>
+              <TagInput
+                placeholder="예: 조경식재공사"
+                tags={mfrcFlds}
+                onChange={setMfrcFlds}
+              />
+              <p className="text-xs text-muted-foreground">
+                업종의 주력분야가 이 값이거나 주력분야 지정이 없는 공고
+              </p>
+            </div>
+
+            <div className="space-y-2">
+              <Label>부공종 (선택)</Label>
+              <TagInput
+                placeholder="예: 조경식재ㆍ시설물공사업"
+                tags={subsiCnsttys}
+                onChange={setSubsiCnsttys}
+              />
+              <p className="text-xs text-muted-foreground">
+                부공종에 이 업종이 있는 공고 (업종명과 함께 쓰면 둘 다 만족)
+              </p>
+            </div>
+
+            <div className="space-y-2">
               <Label htmlFor="priceStart">추정가격 시작 (선택)</Label>
               <Input
                 id="priceStart"
@@ -524,16 +555,6 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
               />
               <Label htmlFor="jntcontrctDutyRgnOnly" className="text-sm cursor-pointer">
                 공동도급 의무지역 내 지역 포함만
-              </Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="includeSubsiCnstty"
-                checked={includeSubsiCnstty}
-                onCheckedChange={(checked) => setIncludeSubsiCnstty(checked === true)}
-              />
-              <Label htmlFor="includeSubsiCnstty" className="text-sm cursor-pointer">
-                업종 검색 시 부공종 포함
               </Label>
             </div>
             {!userLocation && (
