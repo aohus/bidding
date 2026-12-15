@@ -2,6 +2,7 @@ import { AuthService } from './auth';
 import { buildExternalBidQuery } from './externalBidQuery';
 import type { BidType } from './bidType';
 import { BidSearchParams, BidApiResponse, BidAValueItem, BidItem, BidAttachmentsResponse, PrtcptPsblRgnItem, UserLocation, BookmarkWithStatus, BidResultResponse, BusinessProfile, PaginatedBookmarks, BookmarkSortField, BookmarkSortDir, BookmarkOpengStatus, EstimateRateResponse, EstimateRateDistributionResponse } from '@/types/bid';
+import type { ApiKey, ApiKeyCreated, SavedSearch, SavedSearchAlertUpdate } from '@/types/alert';
 import type {
   ExternalBidListResponse,
   ExternalBidSearchInput,
@@ -17,14 +18,6 @@ interface UserPreference {
   search_conditions: Record<string, unknown>;
   created_at: string;
   updated_at: string;
-}
-
-interface SavedSearch {
-  search_id: string;
-  user_id: string;
-  search_name: string;
-  filters: Record<string, unknown>;
-  created_at: string;
 }
 
 interface Bookmark {
@@ -290,6 +283,61 @@ class BackendApiService {
     if (!response.ok) {
       const error = await response.json();
       throw new Error(error.detail || 'Failed to delete saved search');
+    }
+  }
+
+  async updateSavedSearchAlert(searchId: string, update: SavedSearchAlertUpdate): Promise<SavedSearch> {
+    const response = await this.authFetch(`${API_BASE_URL}/preferences/searches/${searchId}`, {
+      method: 'PATCH',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify(update),
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === 'string' ? error.detail : '알림 설정 저장 실패');
+    }
+
+    return response.json();
+  }
+
+  async getApiKeys(): Promise<ApiKey[]> {
+    const response = await this.authFetch(`${API_BASE_URL}/alerts/keys`, {
+      headers: this.getAuthHeaders(),
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || 'API 키 조회 실패');
+    }
+
+    return response.json();
+  }
+
+  async createApiKey(name: string): Promise<ApiKeyCreated> {
+    const response = await this.authFetch(`${API_BASE_URL}/alerts/keys`, {
+      method: 'POST',
+      headers: this.getAuthHeaders(),
+      body: JSON.stringify({ name }),
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(typeof error.detail === 'string' ? error.detail : 'API 키 발급 실패');
+    }
+
+    return response.json();
+  }
+
+  async revokeApiKey(keyId: string): Promise<void> {
+    const response = await this.authFetch(`${API_BASE_URL}/alerts/keys/${keyId}`, {
+      method: 'DELETE',
+      headers: this.getAuthHeaders(),
+    });
+
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.detail || 'API 키 폐기 실패');
     }
   }
 
