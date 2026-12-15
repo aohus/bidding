@@ -8,24 +8,21 @@ import {
 } from '@/components/ui/dialog';
 import { backendApi } from '@/lib/backendApi';
 import { toast } from 'sonner';
-import { Trash2 } from 'lucide-react';
-
-interface SavedSearch {
-  search_id: string;
-  search_name: string;
-  filters: any;
-  created_at: string;
-}
+import { Bell, BellOff, Trash2 } from 'lucide-react';
+import { SavedSearchAlertDialog } from '@/components/SavedSearchAlertDialog';
+import { countActiveRules, normalizeAlertRules } from '@/lib/alertRules';
+import type { SavedSearch } from '@/types/alert';
 
 interface SavedSearchListProps {
   isOpen: boolean;
   onClose: () => void;
-  onSelect: (filters: any) => void;
+  onSelect: (filters: Record<string, unknown>) => void;
 }
 
 export function SavedSearchList({ isOpen, onClose, onSelect }: SavedSearchListProps) {
   const [searches, setSearches] = useState<SavedSearch[]>([]);
   const [loading, setLoading] = useState(false);
+  const [alertTarget, setAlertTarget] = useState<SavedSearch | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -83,8 +80,22 @@ export function SavedSearchList({ isOpen, onClose, onSelect }: SavedSearchListPr
                   {item.search_name}
                   <span className="block text-xs text-gray-400 font-normal mt-1">
                     {new Date(item.created_at).toLocaleDateString()}
+                    {item.alert_enabled && (
+                      <span className="ml-2 text-blue-600">
+                        알림 켜짐{countActiveRules(normalizeAlertRules(item.alert_rules)) > 0 && ' · 규칙 적용'}
+                      </span>
+                    )}
                   </span>
                 </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`${item.search_name} 알림 설정`}
+                  className={item.alert_enabled ? 'text-blue-600' : 'text-gray-400'}
+                  onClick={() => setAlertTarget(item)}
+                >
+                  {item.alert_enabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+                </Button>
                 <Button
                   variant="ghost"
                   size="icon"
@@ -98,6 +109,13 @@ export function SavedSearchList({ isOpen, onClose, onSelect }: SavedSearchListPr
           )}
         </div>
       </DialogContent>
+      <SavedSearchAlertDialog
+        search={alertTarget}
+        onClose={() => setAlertTarget(null)}
+        onSaved={(updated) =>
+          setSearches((prev) => prev.map((s) => (s.search_id === updated.search_id ? updated : s)))
+        }
+      />
     </Dialog>
   );
 }

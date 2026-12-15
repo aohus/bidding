@@ -10,6 +10,7 @@ import { toast } from 'sonner';
 import Header from '@/components/Header';
 import { useNavigate } from 'react-router-dom';
 import { BusinessProfile } from '@/types/bid';
+import { ApiKeySection } from '@/components/ApiKeySection';
 
 export default function Settings() {
   const navigate = useNavigate();
@@ -123,6 +124,10 @@ export default function Settings() {
             </CardContent>
           </Card>
         )}
+
+        <div className="mt-6">
+          <ApiKeySection />
+        </div>
       </div>
     </div>
   );

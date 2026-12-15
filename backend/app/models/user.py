@@ -45,6 +45,29 @@ class SavedSearch(Base):
     search_name = Column(String(100), nullable=False)
     filters = Column(JSONB, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    # 신규공고 알림 (/alerts/new-bids). alert_enabled_at 이후 등록된 공고만 매칭한다.
+    alert_enabled = Column(Boolean, nullable=False, default=False, server_default="false")
+    alert_enabled_at = Column(DateTime(timezone=True), nullable=True)
+    alert_rules = Column(JSONB, nullable=False, default=dict, server_default="{}")  # AlertRules
+
+
+class UserApiKey(Base):
+    """개인 서버가 알림 API 를 호출할 때 쓰는 API 키. 평문은 저장하지 않는다."""
+    __tablename__ = "user_api_keys"
+
+    key_id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(
+        UUID(as_uuid=True),
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = Column(String(50), nullable=False)
+    key_prefix = Column(String(16), nullable=False)  # 목록 표시용 (예: bk_AbC123)
+    key_hash = Column(String(64), nullable=False, unique=True)  # sha256 hex
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class UserBookmark(Base):
@@ -62,6 +85,9 @@ class UserBookmark(Base):
     status = Column(String(20), nullable=False, server_default="interested")  # interested | bid_completed
     bid_price = Column(BigInteger, nullable=True)  # 투찰가
     notes = Column(Text)
+    # 투찰완료로 바뀐 시각. 개찰결과가 먼저 확보된 뒤 투찰완료로 바꾼 북마크도
+    # 개찰결과 알림(/alerts/opening-results) 커서에서 누락되지 않게 한다.
+    bid_completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

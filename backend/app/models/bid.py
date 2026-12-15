@@ -220,3 +220,24 @@ class DataSyncLog(Base):
         Boolean, nullable=False, default=False, server_default=sa_false()
     )
     synced_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class BidNoticeDoc(Base):
+    """입찰공고문 본문 스캔 결과 (신규공고 알림의 본문 키워드 규칙용).
+
+    status: ok | no_doc | unsupported | failed (failed 는 attempts 상한까지 재시도)
+    text_compact: 공백을 모두 제거한 본문 (키워드 부분일치 비교용)
+    """
+    __tablename__ = "bid_notice_docs"
+    __table_args__ = (
+        PrimaryKeyConstraint("bid_ntce_no", "bid_ntce_ord"),
+    )
+
+    bid_ntce_no = Column(String(50), nullable=False)
+    bid_ntce_ord = Column(String(10), nullable=False, default="000")
+    status = Column(String(20), nullable=False)
+    text_compact = Column(Text, nullable=True)
+    source_file_nm = Column(String(500), nullable=True)
+    error = Column(String(200), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0, server_default="0")
+    scanned_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())

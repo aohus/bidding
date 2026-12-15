@@ -89,6 +89,14 @@ class Settings(BaseSettings):
     ENABLE_BID_SYNC: bool = True
     ALERT_EMAIL: str = ""  # 동기화 실패 알림 수신 이메일 (미설정 시 FROM_EMAIL 사용)
 
+    # 알림 pull API 백그라운드 잡 (app/services/alert_scheduler.py)
+    # 개찰결과 수집은 나라장터 API 를 호출하므로 기본 비활성.
+    ENABLE_OPENING_RESULT_COLLECTOR: bool = False
+    # 공고문 본문 스캔은 나라장터 첨부파일을 내려받으므로 기본 비활성.
+    ENABLE_BID_DOC_SCAN: bool = False
+    # 신규공고 매칭은 DB 만 사용하고 알림 켠 저장검색만 대상이라 기본 활성.
+    ENABLE_ALERT_MATCHER: bool = True
+
     # Reserve-price one-shot backfill (배포 시 자동 실행)
     # 둘 다 비어있지 않을 때만 startup 시 1회 백필 + mv REFRESH 수행.
     # 완료 후 ON_DUPLICATE_SKIP 으로 동일 윈도우 재실행은 자동 skip 됨.

@@ -1,10 +1,10 @@
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 KST = timezone(timedelta(hours=9))
 
-from sqlalchemy import BigInteger, and_, cast, exists, func, nullslast, or_, select, tuple_, update
+from sqlalchemy import BigInteger, Select, and_, cast, exists, func, nullslast, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -130,20 +130,17 @@ def _region_exists(model, name_col, location_name: str):
 class BidDataService:
     """DB 기반 입찰 데이터 서비스"""
 
-    async def search_from_db(
+    async def build_filtered_query(
         self,
         db: AsyncSession,
         params: BidSearchParams,
         user_id=None,
         *,
         created_after: Optional[datetime] = None,
-        order_by_created_at: bool = False,
-    ) -> BidApiResponse:
-        """DB에서 입찰공고를 검색합니다.
+    ) -> Tuple[Select, Optional[str]]:
+        """검색 조건 필터만 적용한 select(BidNotice) 와 사용자 소재지명.
 
-        created_after: 지정 시 BidNotice.created_at(최초 삽입 시각) > 값 인 공고만.
-            알림처럼 "내가 아직 못 본 공고" 를 rgst_dt 와 무관하게 찾을 때 사용.
-        order_by_created_at: True 면 created_at 오름차순 (params.orderBy 무시).
+        정렬/페이징은 호출 측 책임. search_from_db 와 신규공고 알림 matcher 가 공유한다.
         """
         query = select(BidNotice)
         if created_after is not None:
@@ -290,6 +287,27 @@ class BidDataService:
                     f"%{params.cnstrtsiteRgnNm}%"
                 )
             )
+
+        return query, location_name
+
+    async def search_from_db(
+        self,
+        db: AsyncSession,
+        params: BidSearchParams,
+        user_id=None,
+        *,
+        created_after: Optional[datetime] = None,
+        order_by_created_at: bool = False,
+    ) -> BidApiResponse:
+        """DB에서 입찰공고를 검색합니다.
+
+        created_after: 지정 시 BidNotice.created_at(최초 삽입 시각) > 값 인 공고만.
+            알림처럼 "내가 아직 못 본 공고" 를 rgst_dt 와 무관하게 찾을 때 사용.
+        order_by_created_at: True 면 created_at 오름차순 (params.orderBy 무시).
+        """
+        query, location_name = await self.build_filtered_query(
+            db, params, user_id, created_after=created_after
+        )
 
         # 전체 건수 조회
         count_query = select(func.count()).select_from(

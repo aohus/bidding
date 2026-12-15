@@ -64,6 +64,9 @@ class SavedSearchResponse(BaseModel):
     search_name: str
     filters: Dict[str, Any]
     created_at: datetime
+    alert_enabled: bool = False
+    alert_enabled_at: Optional[datetime] = None
+    alert_rules: Dict[str, Any] = Field(default_factory=dict)
     
     class Config:
         from_attributes = True

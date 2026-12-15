@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -20,6 +20,18 @@ from app.schemas.user import (
 
 logger = logging.getLogger(__name__)
 KST = ZoneInfo("Asia/Seoul")
+
+
+BID_COMPLETED = "bid_completed"
+
+
+def apply_bookmark_status(bookmark: Any, new_status: str) -> None:
+    """북마크 상태를 바꾸고, 투찰완료로 전환되는 시각을 기록한다 (되돌리면 지운다)."""
+    if new_status == BID_COMPLETED and bookmark.status != BID_COMPLETED:
+        bookmark.bid_completed_at = datetime.now(timezone.utc)
+    elif new_status != BID_COMPLETED:
+        bookmark.bid_completed_at = None
+    bookmark.status = new_status
 
 
 def _normalize_bid_notice_ord(value: str | None) -> str:
@@ -148,7 +160,13 @@ def _dashboard_bulk_upsert_sql(
         LEFT JOIN bid_notices n
           ON n.bid_ntce_no = b.bid_notice_no
          AND n.bid_ntce_ord = COALESCE(NULLIF(b.bid_notice_ord, ''), '000')
-        LEFT JOIN bid_opening_results r
+        -- 에러 캐시는 JSON 'null' 로 저장된다 (SQL NULL 아님). 배열이 아니면
+        -- NULL 로 정규화해야 jsonb_array_length/elements 가 스칼라에서 터지지 않는다.
+        LEFT JOIN (
+            SELECT bid_ntce_no, bid_ntce_ord,
+                   CASE WHEN jsonb_typeof(data) = 'array' THEN data END AS data
+            FROM bid_opening_results
+        ) r
           ON r.bid_ntce_no = b.bid_notice_no
          AND r.bid_ntce_ord = COALESCE(NULLIF(b.bid_notice_ord, ''), '000')
         LEFT JOIN LATERAL (
