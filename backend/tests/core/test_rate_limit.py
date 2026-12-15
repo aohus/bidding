@@ -66,3 +66,13 @@ def test_reset():
     rl.allow("u")
     rl.reset()
     assert rl.allow("u")
+
+
+
+def test_is_exhausted_peeks_without_recording():
+    limiter = SlidingWindowRateLimiter(2, 60)
+    assert limiter.is_exhausted("k") is False
+    limiter.allow("k")
+    limiter.allow("k")
+    assert limiter.is_exhausted("k") is True
+    assert limiter.is_exhausted("other") is False

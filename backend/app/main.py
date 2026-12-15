@@ -2,10 +2,11 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.core.config import settings
-from app.api import auth, preferences, bids, notifications, locations, profile, estimate_rate, external_bids
+from app.api import auth, preferences, bids, notifications, locations, profile, estimate_rate, external_bids, alert_keys, alerts
 from app.services.scheduler import notification_scheduler
 from app.services.bid_sync_scheduler import bid_sync_scheduler
 from app.services.external_bid_sync_scheduler import external_bid_sync_scheduler
+from app.services.alert_scheduler import alert_scheduler
 import asyncio
 import logging
 
@@ -34,6 +35,11 @@ async def lifespan(app: FastAPI):
     if settings.ENABLE_EXTERNAL_BID_SYNC:
         asyncio.create_task(external_bid_sync_scheduler.start())
         logger.info("External bid sync scheduler started")
+
+    # Startup: 알림 pull API 백그라운드 잡 (켜진 잡이 없으면 띄우지 않음)
+    if alert_scheduler.enabled_jobs():
+        asyncio.create_task(alert_scheduler.start())
+        logger.info("Alert scheduler started")
 
     # Startup: One-shot reserve_price backfill (env-driven)
     if settings.RESERVE_PRICE_BACKFILL_FROM and settings.RESERVE_PRICE_BACKFILL_TO:
@@ -69,6 +75,8 @@ async def lifespan(app: FastAPI):
         await external_bid_sync_scheduler.stop()
         logger.info("External bid sync scheduler stopped")
 
+    await alert_scheduler.stop()
+
 
 app = FastAPI(
     title="Bidding Notification System API",
@@ -99,6 +107,8 @@ app.include_router(estimate_rate.router)
 app.include_router(notifications.router)
 app.include_router(locations.router)
 app.include_router(profile.router)
+app.include_router(alert_keys.router)
+app.include_router(alerts.router)
 
 
 @app.get("/")

@@ -1,8 +1,11 @@
+from datetime import datetime, timezone
 from typing import List
+from uuid import UUID
 
 from app.api.auth import get_current_user
 from app.db.database import get_db
 from app.models.user import SavedSearch, User, UserPreference
+from app.schemas.alert import SavedSearchAlertUpdate
 from app.schemas.user import (
     SavedSearchCreate,
     SavedSearchResponse,
@@ -139,3 +142,37 @@ async def delete_saved_search(
     await db.commit()
     
     return None
+
+@router.patch("/searches/{search_id}", response_model=SavedSearchResponse)
+async def update_saved_search_alert(
+    search_id: UUID,
+    payload: SavedSearchAlertUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db)
+):
+    """저장검색의 신규공고 알림 on/off 와 개인 규칙을 변경한다."""
+    result = await db.execute(
+        select(SavedSearch).where(
+            SavedSearch.search_id == search_id,
+            SavedSearch.user_id == current_user.user_id
+        )
+    )
+    search = result.scalar_one_or_none()
+    if not search:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Saved search not found"
+        )
+
+    if payload.alert_enabled is not None:
+        if payload.alert_enabled and not search.alert_enabled:
+            search.alert_enabled_at = datetime.now(timezone.utc)
+        elif not payload.alert_enabled:
+            search.alert_enabled_at = None
+        search.alert_enabled = payload.alert_enabled
+    if payload.alert_rules is not None:
+        search.alert_rules = payload.alert_rules.model_dump()
+
+    await db.commit()
+    await db.refresh(search)
+    return search

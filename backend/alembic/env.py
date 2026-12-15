@@ -6,6 +6,7 @@ from app.core.config import settings
 
 # Import your models and database configuration
 from app.db.database import Base
+from app.models.alert import AlertMatch  # noqa: F401
 from app.models.bid import (
     BidBasisAmount,
     BidNotice,

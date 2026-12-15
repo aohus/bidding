@@ -38,6 +38,14 @@ class SlidingWindowRateLimiter:
         hits.append(now)
         return True
 
+    def is_exhausted(self, key: Hashable) -> bool:
+        """기록 없이 현재 한도가 찼는지만 확인한다."""
+        hits = self._hits.get(key)
+        if not hits:
+            return False
+        cutoff = self._clock() - self.window_seconds
+        return sum(1 for t in hits if t > cutoff) >= self.max_requests
+
     def _evict(self, cutoff: float) -> None:
         """만료된 키를 제거하고, 그래도 가득 차면 가장 오래된 키를 버린다."""
         for k in [k for k, h in self._hits.items() if not h or h[-1] <= cutoff]:

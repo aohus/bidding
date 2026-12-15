@@ -42,6 +42,7 @@ from app.services.bid_attachments import (
     map_eorder_attachments,
     map_ntce_attachments,
 )
+from app.services.bookmark_service import apply_bookmark_status
 from app.services.bid_result_service import (  # noqa: F401 (기존 import 경로 유지)
     RESULT_RETRY_COOLDOWN_MINUTES,
     can_attempt_bid_result_api as _can_attempt_bid_result_api,
@@ -735,10 +736,10 @@ async def create_bookmark(
         bid_notice_no=bookmark_data.bid_notice_no,
         bid_notice_name=bookmark_data.bid_notice_name,
         bid_notice_ord=bookmark_data.bid_notice_ord,
-        status=bookmark_data.status,
         bid_price=bookmark_data.bid_price,
         notes=bookmark_data.notes,
     )
+    apply_bookmark_status(new_bookmark, bookmark_data.status)
 
     db.add(new_bookmark)
     await db.flush()
@@ -799,7 +800,7 @@ async def update_bookmark(
         )
 
     if update_data.status is not None:
-        bookmark.status = update_data.status
+        apply_bookmark_status(bookmark, update_data.status)
     if update_data.bid_price is not None:
         bookmark.bid_price = update_data.bid_price
     if update_data.notes is not None:

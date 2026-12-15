@@ -162,3 +162,32 @@ def test_dashboard_status_filter_waiting_returns_expr():
 def test_dashboard_status_filter_unknown_key_returns_none():
     result = _dashboard_status_filter("invalid_key", "202601011200", "20260101")
     assert result is None
+
+
+# ---------------------------------------------------------------------------
+# apply_bookmark_status (투찰완료 전환 시각 기록 — 개찰결과 알림 커서용)
+# ---------------------------------------------------------------------------
+from types import SimpleNamespace  # noqa: E402
+
+from app.services.bookmark_service import apply_bookmark_status  # noqa: E402
+
+
+def test_apply_status_sets_completed_at_on_transition():
+    bm = SimpleNamespace(status="interested", bid_completed_at=None)
+    apply_bookmark_status(bm, "bid_completed")
+    assert bm.status == "bid_completed"
+    assert bm.bid_completed_at is not None
+
+
+def test_apply_status_keeps_completed_at_when_already_completed():
+    marker = object()
+    bm = SimpleNamespace(status="bid_completed", bid_completed_at=marker)
+    apply_bookmark_status(bm, "bid_completed")
+    assert bm.bid_completed_at is marker
+
+
+def test_apply_status_clears_completed_at_when_reverted():
+    bm = SimpleNamespace(status="bid_completed", bid_completed_at=object())
+    apply_bookmark_status(bm, "interested")
+    assert bm.status == "interested"
+    assert bm.bid_completed_at is None

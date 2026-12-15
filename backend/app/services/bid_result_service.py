@@ -139,10 +139,15 @@ async def _upsert_result(
 ) -> None:
     stmt = (
         pg_insert(BidOpeningResult)
-        .values(bid_ntce_no=bid_ntce_no, bid_ntce_ord=bid_ntce_ord, data=data)
+        # clock_timestamp: now() 는 트랜잭션 시작 시각이라 API 페이징이 길면 커밋보다
+        # 한참 이르게 찍혀, 개찰결과 알림 커서가 이 행을 건너뛸 수 있다.
+        .values(
+            bid_ntce_no=bid_ntce_no, bid_ntce_ord=bid_ntce_ord, data=data,
+            fetched_at=func.clock_timestamp(),
+        )
         .on_conflict_do_update(
             index_elements=["bid_ntce_no", "bid_ntce_ord"],
-            set_={"data": data, "fetched_at": func.now()},
+            set_={"data": data, "fetched_at": func.clock_timestamp()},
         )
     )
     await db.execute(stmt)
