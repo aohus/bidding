@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import weakref
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, List
 from zoneinfo import ZoneInfo
 
@@ -42,6 +42,12 @@ from app.services.bid_attachments import (
     map_eorder_attachments,
     map_ntce_attachments,
 )
+from app.services.bid_result_service import (  # noqa: F401 (기존 import 경로 유지)
+    RESULT_RETRY_COOLDOWN_MINUTES,
+    can_attempt_bid_result_api as _can_attempt_bid_result_api,
+    get_or_fetch_opening_results,
+    parse_bid_datetime as _parse_bid_datetime,
+)
 from app.services.bid_data_service import (
     ATTACHMENT_KIND_API,
     ATTACHMENT_KIND_FAILED,
@@ -57,11 +63,6 @@ from app.services.narajangter import (
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/bids", tags=["Bid Notices"])
 
-RESULT_PREOPEN_WINDOW_MINUTES = 30
-RESULT_RETRY_COOLDOWN_MINUTES = 10
-RESULT_ERROR_COOLDOWN_MINUTES = 3
-RESULT_API_PAGE_SIZE = 100
-RESULT_API_MAX_PAGES = 20
 SYNC_INLINE_MAX_DAYS = 3
 # 인라인 sync 가 요청을 무한정 붙잡지 않도록 하는 일자별 상한. 초과 시
 # 지금까지 수집된 DB 부분 결과로 폴백하고 sync_in_progress=True 로 응답한다.
@@ -84,44 +85,6 @@ def _now_kst() -> datetime:
     return datetime.now(KST)
 
 
-def _parse_bid_datetime(dt_str: str | None) -> datetime | None:
-    if not dt_str:
-        return None
-
-    clean = dt_str.replace("-", "").replace(":", "").replace(" ", "")[:12]
-    if len(clean) < 12:
-        return None
-
-    try:
-        return datetime.strptime(clean, "%Y%m%d%H%M").replace(tzinfo=KST)
-    except (ValueError, TypeError):
-        return None
-
-
-async def _get_bid_open_datetime(
-    db: AsyncSession,
-    bid_ntce_no: str,
-    bid_ntce_ord: str = "000",
-) -> datetime | None:
-    from app.models.bid import BidNotice
-
-    result = await db.execute(
-        select(BidNotice.openg_dt)
-        .where(
-            BidNotice.bid_ntce_no == bid_ntce_no,
-            BidNotice.bid_ntce_ord == bid_ntce_ord,
-        )
-    )
-    openg_dt_str = result.scalar_one_or_none()
-    return _parse_bid_datetime(openg_dt_str)
-
-
-def _can_attempt_bid_result_api(openg_dt: datetime | None, now: datetime) -> bool:
-    if openg_dt is None:
-        return True
-    return now >= (openg_dt - timedelta(minutes=RESULT_PREOPEN_WINDOW_MINUTES))
-
-
 async def _safe_upsert_bookmark_dashboard_item(
     db: AsyncSession,
     bookmark_id: Any,
@@ -135,24 +98,6 @@ async def _safe_upsert_bookmark_dashboard_item(
         logger.warning(
             "bookmark_dashboard_upsert_failed",
             extra={"bookmark_id": str(bookmark_id)},
-            exc_info=True,
-        )
-
-
-async def _safe_refresh_dashboard_for_notice(
-    db: AsyncSession,
-    bid_notice_no: str,
-    bid_notice_ord: str,
-) -> None:
-    from app.services.bookmark_service import refresh_dashboard_for_notice
-
-    try:
-        async with db.begin_nested():
-            await refresh_dashboard_for_notice(db, bid_notice_no, bid_notice_ord)
-    except Exception:
-        logger.warning(
-            "bookmark_dashboard_refresh_for_notice_failed",
-            extra={"bid_notice_no": bid_notice_no, "bid_notice_ord": bid_notice_ord},
             exc_info=True,
         )
 
@@ -907,107 +852,12 @@ async def get_bid_results(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """개찰결과 조회 (캐시 → API 폴백)
+    """개찰결과 조회 (캐시 → API 폴백). 정책은 bid_result_service 참조."""
+    items_data = await get_or_fetch_opening_results(db, bidNtceNo, bidNtceOrd)
 
-    data=NULL  → 에러 쿨다운 (RESULT_ERROR_COOLDOWN_MINUTES)
-    data=[]    → 빈 결과 쿨다운 (RESULT_RETRY_COOLDOWN_MINUTES)
-    data=[...] → 유효한 캐시, API 호출 없이 반환
-    """
-    from app.models.bid import BidOpeningResult
-    from sqlalchemy.dialects.postgresql import insert as pg_insert
-    from sqlalchemy.sql import func
-
-    # 1. 캐시 확인
-    result = await db.execute(
-        select(BidOpeningResult).where(
-            BidOpeningResult.bid_ntce_no == bidNtceNo,
-            BidOpeningResult.bid_ntce_ord == bidNtceOrd,
-        )
-    )
-    cached = result.scalar_one_or_none()
-
-    now = _now_kst()
-    openg_dt = await _get_bid_open_datetime(db, bidNtceNo, bidNtceOrd)
-
-    def _age_seconds(fetched_at: datetime | None) -> float:
-        if fetched_at is None:
-            return 0.0
-        utc = fetched_at if fetched_at.tzinfo else fetched_at.replace(tzinfo=timezone.utc)
-        return (datetime.now(timezone.utc) - utc).total_seconds()
-
-    items_data: list[dict[str, Any]] | None = None
-    if cached:
-        if cached.data:
-            # 유효한 결과 → 캐시 반환
-            items_data = cached.data
-        elif cached.data is None:
-            # 에러 상태 → 3분 쿨다운
-            if _age_seconds(cached.fetched_at) < RESULT_ERROR_COOLDOWN_MINUTES * 60:
-                items_data = []
-        else:
-            # 빈 결과([]) → 10분 쿨다운
-            if (
-                cached.fetched_at is None
-                or _age_seconds(cached.fetched_at) < RESULT_RETRY_COOLDOWN_MINUTES * 60
-            ):
-                items_data = []
-
-    if items_data is None and not _can_attempt_bid_result_api(openg_dt, now):
-        items_data = (cached.data or []) if cached else []
-
-    async def _upsert_result(data: list[dict[str, Any]] | None) -> None:
-        stmt = (
-            pg_insert(BidOpeningResult)
-            .values(bid_ntce_no=bidNtceNo, bid_ntce_ord=bidNtceOrd, data=data)
-            .on_conflict_do_update(
-                index_elements=["bid_ntce_no", "bid_ntce_ord"],
-                set_={"data": data, "fetched_at": func.now()},
-            )
-        )
-        await db.execute(stmt)
-        await _safe_refresh_dashboard_for_notice(db, bidNtceNo, bidNtceOrd)
-        await db.commit()
-
-    if items_data is None:
-        # 2. API 호출
-        try:
-            all_items: list[BidResultItem] = []
-            for page in range(1, RESULT_API_MAX_PAGES + 1):
-                page_items = await narajangter_service.get_bid_opening_results(
-                    bidNtceNo, pageNo=page, numOfRows=RESULT_API_PAGE_SIZE
-                )
-                if not page_items:
-                    break
-                all_items.extend(page_items)
-                if len(page_items) < RESULT_API_PAGE_SIZE:
-                    break
-            else:
-                logger.warning(
-                    "bid_result_pagination_limit_reached",
-                    extra={"bid_ntce_no": bidNtceNo},
-                )
-
-            items_data = [item.model_dump() for item in all_items]
-
-            # 3. 캐시 저장 (성공: data=[] 또는 data=[...])
-            await _upsert_result(items_data)
-        except Exception as e:
-            logger.error(
-                "bid_result_fetch_failed",
-                extra={"bid_ntce_no": bidNtceNo, "error": str(e)},
-                exc_info=True,
-            )
-            # 실패: data=NULL 저장 → 3분 에러 쿨다운 (10분 빈 결과 쿨다운과 분리)
-            items_data = []
-            try:
-                await _upsert_result(None)
-            except Exception:
-                await db.rollback()
-
-    # 4. 결과 빌드
     results = [BidResultItem(**item) for item in items_data]
 
-    # 5. 사업자번호 매칭
+    # 사업자번호 매칭
     user_rank = None
     if current_user.business_number:
         normalized_biz = current_user.business_number.replace("-", "")
