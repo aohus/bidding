@@ -27,7 +27,8 @@ export interface BidSearchParams {
   useLocationFilter?: boolean; // 소재지 기준 참가가능지역 필터링
   incntvRgnOnly?: boolean; // 가산지역에 사용자 소재지가 포함된 공고만 (소재지 등록 필요)
   jntcontrctDutyRgnOnly?: boolean; // 공동도급의무지역에 사용자 소재지가 포함된 공고만 (소재지 등록 필요)
-  includeSubsiCnstty?: boolean; // 업종 검색 시 부공종까지 포함
+  mfrcFldNm?: string; // 면허 주력분야 (쉼표구분) — 해당 주력분야이거나 지정 없는 공고
+  subsiCnsttyNm?: string; // 부공종 업종명 (쉼표구분) — 업종 AND 부공종
   orderBy?: string; // 정렬 컬럼
   orderDir?: 'asc' | 'desc'; // 정렬 방향
   numOfRows?: number;

@@ -100,9 +100,17 @@ class TestBuildSearchParams:
         assert p.useLocationFilter is True
         assert p.incntvRgnOnly is True
         assert p.jntcontrctDutyRgnOnly is True
-        assert p.includeSubsiCnstty is True
+        assert p.includeSubsiCnstty is None  # 폐기된 플래그는 전달하지 않는다
         assert p.numOfRows == 100 and p.pageNo == 1
         assert p.orderBy == "rgstDt" and p.orderDir == "desc"
+
+    def test_maps_main_field_and_subsi_lists(self):
+        p = build_search_params(
+            {"mfrcFlds": ["조경식재공사", " "], "subsiCnsttys": ["조경식재ㆍ시설물공사업"]},
+            "a", "b",
+        )
+        assert p.mfrcFldNm == "조경식재공사"
+        assert p.subsiCnsttyNm == "조경식재ㆍ시설물공사업"
 
     def test_empty_conditions_gives_plain_window(self):
         p = build_search_params({}, "a", "b")
