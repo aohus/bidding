@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { toTagList } from '@/lib/searchFilters';
+import { defaultSearchParams, toTagList } from '@/lib/searchFilters';
 import { BidSearchParams, BidItem, BidAValueItem } from '@/types/bid';
 import SearchForm from '@/components/SearchForm';
 import BidTable, { BookmarkInfo } from '@/components/BidTable';
@@ -12,7 +12,7 @@ import { backendApi } from '@/lib/backendApi';
 import { inferBidType } from '@/lib/bidType';
 import { AuthService } from '@/lib/auth';
 import { toast } from 'sonner';
-import { useSearchState } from '@/hooks/useSearchState';
+import { forgetStoredSearchParams, useSearchState } from '@/hooks/useSearchState';
 
 
 export default function Index() {
@@ -172,41 +172,13 @@ export default function Index() {
     if (currentSearchParams) return; // 이미 검색 상태가 있으면 스킵
 
     const initSearch = async () => {
-      const now = new Date();
-      const year = now.getFullYear();
-      const month = String(now.getMonth() + 1).padStart(2, '0');
-      const day = String(now.getDate()).padStart(2, '0');
-
-      let defaultParams: BidSearchParams = {
-        inqryDiv: '2',
-        inqryBgnDt: `${year}${month}${day}0000`,
-        inqryEndDt: `${year}${month}${day}2359`,
-        numOfRows: 100,
-        pageNo: 1,
-      };
-
-      // 저장된 기본 검색 조건이 있으면 날짜를 오늘로 덮어쓰고 사용
+      let saved: Record<string, unknown> | null = null;
       try {
-        const preference = await backendApi.getPreference();
-        if (preference?.search_conditions) {
-          const saved = preference.search_conditions;
-          defaultParams = {
-            ...defaultParams,
-            inqryDiv: (saved.inqryDiv as '1' | '2') || defaultParams.inqryDiv,
-            indstrytyNm: (saved.industries as string[])?.join(',') || undefined,
-            presmptPrceBgn: (saved.priceStart as string) || undefined,
-            presmptPrceEnd: (saved.priceEnd as string) || undefined,
-            bidClseExcpYn: (saved.excludeClosed as 'Y' | 'N') || undefined,
-            useLocationFilter: (saved.useLocationFilter as boolean) || undefined,
-            incntvRgnOnly: (saved.incntvRgnOnly as boolean) || undefined,
-            jntcontrctDutyRgnOnly: (saved.jntcontrctDutyRgnOnly as boolean) || undefined,
-            mfrcFldNm: toTagList(saved.mfrcFlds, saved.mfrcFldNm).join(',') || undefined,
-            subsiCnsttyNm: toTagList(saved.subsiCnsttys, saved.subsiCnsttyNm).join(',') || undefined,
-          };
-        }
+        saved = (await backendApi.getPreference())?.search_conditions ?? null;
       } catch {
         // 기본 검색 조건 없으면 무시
       }
+      const defaultParams = defaultSearchParams(saved, new Date());
 
       handleSearch(defaultParams);
     };
@@ -316,7 +288,12 @@ export default function Index() {
           </TabsList>
 
           <TabsContent value="narajangter" className="space-y-6 mt-0">
-            <SearchForm onSearch={handleSearch} isLoading={isLoading} initialValues={currentSearchParams} />
+            <SearchForm
+              onSearch={handleSearch}
+              isLoading={isLoading}
+              initialValues={currentSearchParams}
+              onDefaultSaved={forgetStoredSearchParams}
+            />
 
             <div className="bg-white rounded-lg shadow overflow-hidden">
               <div className="p-6">
