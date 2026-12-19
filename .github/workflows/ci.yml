@@ -126,6 +126,24 @@ jobs:
       REGISTRY: ${{ secrets.HOMESERVER_TS_IP }}:5000
 
     steps:
+      # 빈 값으로 등록된 secret 은 이름만 찍고 배포 전에 멈춘다 (값은 출력하지 않음)
+      - name: Check secrets
+        env:
+          HOMESERVER_TS_IP: ${{ secrets.HOMESERVER_TS_IP }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_OAUTH_SECRET: ${{ secrets.TS_OAUTH_SECRET }}
+          USERNAME: ${{ secrets.USERNAME }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+        run: |
+          missing=""
+          for name in HOMESERVER_TS_IP TS_OAUTH_CLIENT_ID TS_OAUTH_SECRET USERNAME SSH_PRIVATE_KEY; do
+            [ -n "$(printenv "$name" | tr -d '[:space:]')" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::비어 있거나 없는 secret:$missing"
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       # Registry traffic is encrypted via Tailscale VPN (100.x.x.x network)
