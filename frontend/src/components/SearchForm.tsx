@@ -39,9 +39,11 @@ interface SearchFormProps {
   onSearch: (params: BidSearchParams, page?: number) => void;
   isLoading: boolean;
   initialValues?: BidSearchParams | null;
+  /** 기본값 저장 성공 후 호출 — 다음 진입 때 예전 검색 조건이 이 기본값을 덮어쓰지 않게 한다. */
+  onDefaultSaved?: () => void;
 }
 
-export default function SearchForm({ onSearch, isLoading, initialValues }: SearchFormProps) {
+export default function SearchForm({ onSearch, isLoading, initialValues, onDefaultSaved }: SearchFormProps) {
   const [inqryDiv, setInqryDiv] = useState<'1' | '2'>('1');
   const [date, setDate] = useState<DateRange | undefined>({
     from: undefined,
@@ -243,6 +245,7 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
   const saveAsDefault = async () => {
     try {
       await backendApi.savePreference(getCurrentFilters());
+      onDefaultSaved?.();
       toast.success('기본 검색 조건으로 저장되었습니다');
     } catch (error) {
       toast.error('저장 실패');
