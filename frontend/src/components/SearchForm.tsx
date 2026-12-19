@@ -7,7 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
-import { BidSearchParams, UserLocation } from '@/types/bid';
+import { BidSearchParams, LicenseCatalogEntry, UserLocation } from '@/types/bid';
+import { attachLegacyMfrc } from '@/lib/licenseTags';
+import { LicenseTagInput } from './LicenseTagInput';
 import { backendApi } from '@/lib/backendApi';
 import { toast } from 'sonner';
 import { Save, Calendar as CalendarIcon, FolderOpen, Plus, MapPin, Pencil, Trash2 } from 'lucide-react';
@@ -69,6 +71,30 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
   // 업종 세부: 주력분야(업종이 통합돼 식재/시설물 등을 구분), 부공종(업종 AND 부공종)
   const [mfrcFlds, setMfrcFlds] = useState<string[]>([]);
   const [subsiCnsttys, setSubsiCnsttys] = useState<string[]>([]);
+  // 업종 자동완성 목록 (실제 등록기준 업종명 + 업종별 주력분야)
+  const [licenseCatalog, setLicenseCatalog] = useState<LicenseCatalogEntry[]>([]);
+  const [licenseCatalogError, setLicenseCatalogError] = useState(false);
+
+  useEffect(() => {
+    let isActive = true;
+    backendApi.getLicenseCatalog()
+      .then((items) => { if (isActive) setLicenseCatalog(items); })
+      .catch(() => { if (isActive) setLicenseCatalogError(true); });
+    return () => { isActive = false; };
+  }, []);
+
+  // 예전 '주력분야' 칸 값(mfrcFlds)은 그 주력을 쓰는 업종 태그에 괄호 주력으로 옮긴다.
+  // 옮기지 못한 값은 그대로 주력 조건으로 보내고 안내만 한다.
+  useEffect(() => {
+    if (licenseCatalog.length === 0 || mfrcFlds.length === 0) return;
+    const { tags, leftover } = attachLegacyMfrc(industries, mfrcFlds, licenseCatalog);
+    if (leftover.length === mfrcFlds.length) return;
+    setIndustries(tags);
+    setMfrcFlds(leftover);
+  }, [licenseCatalog, mfrcFlds, industries]);
+  const legacyMfrcNote = mfrcFlds.length > 0
+    ? `이전에 저장한 주력분야 '${mfrcFlds.join(', ')}'는 업종에 연결되지 않아, 괄호 주력이 없는 업종에 계속 적용됩니다.`
+    : '';
 
   // 소재지 정보 로드
   useEffect(() => {
@@ -458,35 +484,49 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
             </div>
 
             <div className="space-y-2">
-              <Label>업종명 (선택)</Label>
-              <TagInput
-                placeholder="예: 토목건축"
+              <Label>보유 업종 (선택)</Label>
+              <LicenseTagInput
+                ariaLabel="보유 업종"
+                placeholder="예: 조경식재 — 입력하면 목록이 나옵니다"
                 tags={industries}
                 onChange={setIndustries}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label>주력분야 (선택)</Label>
-              <TagInput
-                placeholder="예: 조경식재공사"
-                tags={mfrcFlds}
-                onChange={setMfrcFlds}
+                catalog={licenseCatalog}
+                allowFreeText={licenseCatalogError}
+                withMfrc
               />
               <p className="text-xs text-muted-foreground">
-                업종의 주력분야가 이 값이거나 주력분야 지정이 없는 공고
+                보유 업종으로 참가 가능한 공고만 표시합니다. 면허제한 그룹(①②…) 중 하나를 모두 채워야 하므로,
+                두 면허가 함께 필요한 공고는 두 업종을 모두 넣어야 나옵니다.
+                주력분야가 있는 업종은 고른 뒤 보유한 주력을 눌러 선택하세요 (미선택 = 주력 무관).
               </p>
+              {legacyMfrcNote && (
+                <p className="text-xs text-amber-700">
+                  {legacyMfrcNote}{' '}
+                  <button type="button" className="underline" onClick={() => setMfrcFlds([])}>
+                    지우기
+                  </button>
+                </p>
+              )}
+              {licenseCatalogError && (
+                <p className="text-xs text-amber-700">
+                  업종 목록을 불러오지 못해 직접 입력으로 받습니다 (부분일치로 검색).
+                </p>
+              )}
             </div>
 
             <div className="space-y-2">
               <Label>부공종 (선택)</Label>
-              <TagInput
+              <LicenseTagInput
+                ariaLabel="부공종"
                 placeholder="예: 조경식재ㆍ시설물공사업"
                 tags={subsiCnsttys}
                 onChange={setSubsiCnsttys}
+                catalog={licenseCatalog}
+                allowFreeText={licenseCatalogError}
               />
               <p className="text-xs text-muted-foreground">
-                부공종에 이 업종이 있는 공고 (업종명과 함께 쓰면 둘 다 만족)
+                보유 업종으로 참가 가능한 공고에 더해, 부공종으로 이 업종이 들어간 공고도 함께 보여줍니다
+                (공동수급·하도급 기회). 결과 표에 부공종 열이 추가됩니다.
               </p>
             </div>
 

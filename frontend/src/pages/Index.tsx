@@ -344,6 +344,7 @@ export default function Index() {
                   onSort={handleSort}
                   bookmarkMap={bookmarkMap}
                   onBookmarkToggle={handleBookmarkToggle}
+                  subsiTerms={toTagList(currentSearchParams?.subsiCnsttyNm)}
                 />
               </div>
             </div>

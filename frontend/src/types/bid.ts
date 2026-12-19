@@ -20,7 +20,7 @@ export interface BidSearchParams {
   inqryEndDt: string; // YYYYMMDDHHMM
   prtcptLmtRgnNm?: string; // 참가제한지역명
   cnstrtsiteRgnNm?: string; // 공사현장지역명
-  indstrytyNm?: string; // 업종명
+  indstrytyNm?: string; // 보유 업종 (쉼표구분) — 참가 가능한 공고만. '업종(주력)' 표기 가능
   presmptPrceBgn?: string; // 추정가격시작
   presmptPrceEnd?: string; // 추정가격종료
   bidClseExcpYn?: 'Y' | 'N'; // 입찰마감제외여부
@@ -84,12 +84,30 @@ export interface BidItem {
   prtcptPsblRgnNms?: string; // 참가가능지역명 (쉼표구분)
   permsnIndstrytyListNms?: string; // 허용업종목록 (쉼표구분)
   indstrytyMfrcFldListNms?: string; // 주력분야목록 (쉼표구분)
+  lcnsLmtGrps?: LicenseGroupInfo[] | null; // 면허제한 그룹 (그룹끼리 OR, 그룹 안 AND)
   incntvRgnNms?: string | null; // 가산지역명 (쉼표구분)
   jntcontrctDutyRgnNms?: string | null; // 공동도급의무지역명 (쉼표구분)
   rgnDutyJntcontrctRt?: string | null; // 지역의무공동도급비율 (%)
   subsiCnsttys?: SubsiCnsttyInfo[] | null; // 부공종 목록
   isIncntvRgnMatch?: boolean | null; // 사용자 소재지가 가산지역에 포함 (null = 소재지 미등록)
   isJntcontrctDutyRgnMatch?: boolean | null; // 사용자 소재지가 공동도급의무지역에 포함
+}
+
+export interface LicenseCatalogEntry {
+  nm: string; // 실제 등록기준 업종명
+  code?: string | null; // 업종코드
+  mfrcFlds: string[]; // 이 업종 공고에 쓰인 주력분야
+  cnt: number; // 등장 횟수
+}
+
+export interface LicenseLimitInfo {
+  nm: string; // 면허명
+  mfrcFlds: string[]; // 주력분야 (빈 배열 = 미지정)
+}
+
+export interface LicenseGroupInfo {
+  grpNo: string;
+  lcnss: LicenseLimitInfo[];
 }
 
 export interface SubsiCnsttyInfo {
