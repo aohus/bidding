@@ -494,11 +494,6 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
                 allowFreeText={licenseCatalogError}
                 withMfrc
               />
-              <p className="text-xs text-muted-foreground">
-                보유 업종으로 참가 가능한 공고만 표시합니다. 면허제한 그룹(①②…) 중 하나를 모두 채워야 하므로,
-                두 면허가 함께 필요한 공고는 두 업종을 모두 넣어야 나옵니다.
-                주력분야가 있는 업종은 고른 뒤 보유한 주력을 눌러 선택하세요 (미선택 = 주력 무관).
-              </p>
               {legacyMfrcNote && (
                 <p className="text-xs text-amber-700">
                   {legacyMfrcNote}{' '}
@@ -524,10 +519,6 @@ export default function SearchForm({ onSearch, isLoading, initialValues }: Searc
                 catalog={licenseCatalog}
                 allowFreeText={licenseCatalogError}
               />
-              <p className="text-xs text-muted-foreground">
-                보유 업종으로 참가 가능한 공고에 더해, 부공종으로 이 업종이 들어간 공고도 함께 보여줍니다
-                (공동수급·하도급 기회). 결과 표에 부공종 열이 추가됩니다.
-              </p>
             </div>
 
             <div className="space-y-2">

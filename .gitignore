@@ -70,3 +70,5 @@ _입찰/
 .ai/
 data.md
 estimatePrice.md
+notebooks/
+alarm/
