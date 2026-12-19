@@ -1,0 +1,252 @@
+# CI: PR·main push 마다 백엔드/프론트엔드 테스트. main push 는 테스트 통과 후 홈서버에 배포.
+#
+# Required GitHub Secrets (배포용, neuti-site 와 같은 홈서버):
+# - HOMESERVER_TS_IP: 홈서버 Tailscale IP (100.x.x.x)
+# - TS_OAUTH_CLIENT_ID: Tailscale OAuth client ID
+# - TS_OAUTH_SECRET: Tailscale OAuth secret
+# - USERNAME: 홈서버 SSH 사용자
+# - SSH_PRIVATE_KEY: 배포용 SSH 개인키
+#
+# Homeserver prerequisites:
+# - Docker registry on port 5000 (neuti-site 와 공용)
+# - ${DEPLOY_DIR}/.env 에 운영 환경변수
+# - Tailscale ACL tag:ci
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DEPLOY_DIR: workspace/bidding # 홈서버 $HOME 기준
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      postgres:
+        image: postgres:14.15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: bidding_db
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # config.py 필수값 — 테스트는 외부 API 를 mock 하므로 더미로 충분하다
+      NARAJANGTER_SERVICE_KEY: ci-dummy
+      SECRET_KEY: ci-dummy-secret
+      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/bidding_db
+      TEST_DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/bidding_db
+      ENABLE_BID_SYNC: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Migrate (single head + upgrade)
+        run: |
+          heads="$(alembic heads | wc -l)"
+          if [ "$heads" -ne 1 ]; then
+            echo "ERROR: alembic head 가 ${heads}개입니다 (1개여야 함)"; alembic heads; exit 1
+          fi
+          alembic upgrade head
+
+      - name: Test
+        run: python -m pytest -q
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # 버전은 package.json packageManager (pnpm@8.10.0)
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "18.19"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm exec tsc --noEmit -p .
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build
+        run: pnpm run build
+
+  deploy:
+    needs: [backend, frontend]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: production
+      cancel-in-progress: false
+
+    env:
+      REGISTRY: ${{ secrets.HOMESERVER_TS_IP }}:5000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # Registry traffic is encrypted via Tailscale VPN (100.x.x.x network)
+      - name: Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: ${{ secrets.HOMESERVER_TS_IP }}
+
+      # 운영 DB 볼륨(postgres_data)은 compose 프로젝트(=디렉터리) 이름에 묶인다.
+      # 지금 돌고 있는 bidding 컨테이너가 다른 디렉터리에서 떴다면, 여기서 배포하면
+      # 빈 DB 로 새 프로젝트가 생기므로 복사·배포 전에 멈춘다.
+      - name: Check deploy directory
+        uses: appleboy/ssh-action@v1
+        env:
+          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.HOMESERVER_TS_IP }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: DEPLOY_DIR
+          script: |
+            set -e
+            expected="$HOME/$DEPLOY_DIR"
+            running="$(docker inspect bidding-backend --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' 2>/dev/null || true)"
+            if [ -n "$running" ] && [ "$running" != "$expected" ]; then
+              echo "ERROR: bidding 이 $running 에서 실행 중입니다. ci.yml 의 DEPLOY_DIR 를 맞추세요 (현재 $expected)."
+              exit 1
+            fi
+            if [ ! -f "$expected/.env" ]; then
+              echo "ERROR: $expected/.env 가 없습니다"
+              exit 1
+            fi
+            for var in DATABASE_URL POSTGRES_PASSWORD SECRET_KEY NARAJANGTER_SERVICE_KEY; do
+              if ! grep -q "^${var}=" "$expected/.env"; then
+                echo "ERROR: .env 에 $var 가 없습니다"
+                exit 1
+              fi
+            done
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          buildkitd-config-inline: |
+            [registry."${{ secrets.HOMESERVER_TS_IP }}:5000"]
+              http = true
+              insecure = true
+
+      - name: Build & push backend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/bidding-backend:${{ github.sha }}
+            ${{ env.REGISTRY }}/bidding-backend:latest
+          cache-from: type=gha,scope=bidding-backend
+          cache-to: type=gha,scope=bidding-backend,mode=max
+
+      - name: Build & push frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/bidding-frontend:${{ github.sha }}
+            ${{ env.REGISTRY }}/bidding-frontend:latest
+          cache-from: type=gha,scope=bidding-frontend
+          cache-to: type=gha,scope=bidding-frontend,mode=max
+
+      - name: Copy compose file to homeserver
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.HOMESERVER_TS_IP }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: docker-compose.prod.yml
+          target: ~/${{ env.DEPLOY_DIR }}
+
+      - name: Deploy services
+        uses: appleboy/ssh-action@v1
+        env:
+          DEPLOY_DIR: ${{ env.DEPLOY_DIR }}
+        with:
+          host: ${{ secrets.HOMESERVER_TS_IP }}
+          username: ${{ secrets.USERNAME }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          envs: DEPLOY_DIR
+          script: |
+            set -e
+            cd "$HOME/$DEPLOY_DIR"
+
+            # Tag current images for rollback
+            docker tag localhost:5000/bidding-backend:latest localhost:5000/bidding-backend:previous 2>/dev/null || true
+            docker tag localhost:5000/bidding-frontend:latest localhost:5000/bidding-frontend:previous 2>/dev/null || true
+
+            docker compose -f docker-compose.prod.yml pull backend frontend
+            docker compose -f docker-compose.prod.yml up -d
+
+            # backend: alembic upgrade 후 기동, HEALTHCHECK start-period=40s
+            TIMEOUT=150
+            ELAPSED=0
+            echo "Waiting for services to become healthy..."
+            while [ $ELAPSED -lt $TIMEOUT ]; do
+              sleep 10
+              ELAPSED=$((ELAPSED + 10))
+
+              BACKEND_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' bidding-backend 2>/dev/null || echo "starting")
+              FRONTEND_HEALTH=$(docker inspect --format='{{.State.Health.Status}}' bidding-frontend 2>/dev/null || echo "starting")
+
+              echo "  [${ELAPSED}s] backend=${BACKEND_HEALTH} frontend=${FRONTEND_HEALTH}"
+
+              if [ "$BACKEND_HEALTH" = "healthy" ] && [ "$FRONTEND_HEALTH" = "healthy" ]; then
+                echo "All services healthy!"
+                docker compose -f docker-compose.prod.yml ps
+                docker image prune -f
+                exit 0
+              fi
+            done
+
+            echo "ERROR: Services not healthy within ${TIMEOUT}s"
+            docker compose -f docker-compose.prod.yml logs --tail=50 backend frontend
+            exit 1
