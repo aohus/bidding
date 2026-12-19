@@ -119,8 +119,9 @@ class TestIndustryFilterStrict:
     ):
         """허용업종 정보가 없는 공고는 업종 필터 결과에서 제외되어야 한다.
 
-        '업종명' 필터는 해당 업종에 매칭되는 공고만 보여줘야 한다.
-        면허 정보가 아예 없는 공고를 통과시키는 탈출구(NOT EXISTS)는 없어야 한다.
+        업종 필터는 '면허제한 그룹이 존재하고(EXISTS) 그 그룹에 못 채운 면허가 없을 것
+        (NOT EXISTS)' 이다. 바깥이 EXISTS 라 면허 행이 없는 공고는 통과하지 못한다.
+        실제 제외 동작은 tests/integration/test_search_filters.py 가 DB 로 검증한다.
         (참가가능지역 필터는 "전체" sentinel 행이 있으므로 별개다)
         """
         db = make_db()
@@ -135,7 +136,9 @@ class TestIndustryFilterStrict:
 
         sql = compile_sql(db.execute.await_args_list[1].args[0])
         assert "bid_license_limits" in sql
-        assert "NOT (EXISTS" not in sql, "면허 정보 없음 탈출구가 없어야 함"
+        assert "lmt_grp_no" in sql, "면허제한 그룹 단위로 판정해야 함"
+        assert "NOT (EXISTS (SELECT bid_license_limits_1.bid_ntce_no" not in sql, \
+            "공고 단위 '면허 정보 없음' 탈출구가 없어야 함"
 
     @pytest.mark.asyncio
     async def test_industry_filter_still_matches_by_name(self, service):
@@ -302,3 +305,34 @@ class TestHelpers:
     )
     def test_escape_like(self, raw, expected):
         assert escape_like(raw) == expected
+
+
+class TestSplitTermsLimits:
+    def test_caps_term_count_and_length(self):
+        from app.services.bid_data_service import MAX_FILTER_TERMS, MAX_TERM_LENGTH, _split_terms
+
+        terms = _split_terms(",".join(["가" * (MAX_TERM_LENGTH + 50)] * (MAX_FILTER_TERMS + 10)))
+
+        assert len(terms) == MAX_FILTER_TERMS
+        assert all(len(t) == MAX_TERM_LENGTH for t in terms)
+
+
+class TestLicenseCatalogFailure:
+    @pytest.mark.asyncio
+    async def test_failed_load_is_not_retried_immediately(self, monkeypatch):
+        from app.services import license_catalog
+
+        license_catalog.clear_catalog()
+        calls = []
+
+        async def boom(_db):
+            calls.append(1)
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(license_catalog, "load_catalog", boom)
+
+        first = await license_catalog.get_catalog(MagicMock())
+        second = await license_catalog.get_catalog(MagicMock())
+
+        assert first.names == frozenset() and second.names == frozenset()
+        assert len(calls) == 1
