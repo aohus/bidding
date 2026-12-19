@@ -1,7 +1,7 @@
 import { AuthService } from './auth';
 import { buildExternalBidQuery } from './externalBidQuery';
 import type { BidType } from './bidType';
-import { BidSearchParams, BidApiResponse, BidAValueItem, BidItem, BidAttachmentsResponse, PrtcptPsblRgnItem, UserLocation, BookmarkWithStatus, BidResultResponse, BusinessProfile, PaginatedBookmarks, BookmarkSortField, BookmarkSortDir, BookmarkOpengStatus, EstimateRateResponse, EstimateRateDistributionResponse } from '@/types/bid';
+import { BidSearchParams, BidApiResponse, LicenseCatalogEntry, BidAValueItem, BidItem, BidAttachmentsResponse, PrtcptPsblRgnItem, UserLocation, BookmarkWithStatus, BidResultResponse, BusinessProfile, PaginatedBookmarks, BookmarkSortField, BookmarkSortDir, BookmarkOpengStatus, EstimateRateResponse, EstimateRateDistributionResponse } from '@/types/bid';
 import type { ApiKey, ApiKeyCreated, SavedSearch, SavedSearchAlertUpdate } from '@/types/alert';
 import type {
   ExternalBidListResponse,
@@ -105,6 +105,26 @@ class BackendApiService {
         },
       },
     };
+  }
+
+  private licenseCatalogPromise: Promise<LicenseCatalogEntry[]> | null = null;
+
+  /** 업종 목록 (실제 등록기준 업종명 + 업종별 주력분야). 세션 동안 한 번만 받는다. 실패하면 다음 호출에 다시 시도. */
+  getLicenseCatalog(): Promise<LicenseCatalogEntry[]> {
+    if (!this.licenseCatalogPromise) {
+      this.licenseCatalogPromise = (async () => {
+        const response = await this.authFetch(`${API_BASE_URL}/bids/license-catalog`, {
+          headers: this.getAuthHeaders(),
+        });
+        if (!response.ok) throw new Error('업종 목록을 불러오지 못했습니다');
+        const data: { items?: LicenseCatalogEntry[] } = await response.json();
+        return data.items ?? [];
+      })().catch((error: unknown) => {
+        this.licenseCatalogPromise = null;
+        throw error;
+      });
+    }
+    return this.licenseCatalogPromise;
   }
 
   async getBidDetail(bidNtceNo: string, bidNtceOrd: string = '000'): Promise<BidItem | null> {

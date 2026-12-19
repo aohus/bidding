@@ -16,6 +16,7 @@ from app.core.rate_limit import SlidingWindowRateLimiter
 from app.db.database import get_db
 from app.models.user import User, UserBookmark
 from app.schemas.bid import (
+    LicenseCatalogResponse,
     BidApiResponse,
     BidAttachment,
     BidAttachmentsResponse,
@@ -42,6 +43,7 @@ from app.services.bid_attachments import (
     map_eorder_attachments,
     map_ntce_attachments,
 )
+from app.services import license_catalog
 from app.services.bookmark_service import apply_bookmark_status
 from app.services.bid_result_service import (  # noqa: F401 (기존 import 경로 유지)
     RESULT_RETRY_COOLDOWN_MINUTES,
@@ -101,6 +103,16 @@ async def _safe_upsert_bookmark_dashboard_item(
             extra={"bookmark_id": str(bookmark_id)},
             exc_info=True,
         )
+
+
+@router.get("/license-catalog", response_model=LicenseCatalogResponse)
+async def get_license_catalog(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """검색 폼 업종 자동완성용 목록 — 실제 등록기준 업종명, 코드, 업종별 주력분야 (많이 쓰인 순)."""
+    catalog = await license_catalog.get_catalog(db)
+    return LicenseCatalogResponse(items=catalog.entries)
 
 
 @router.post("/search", response_model=BidApiResponse)

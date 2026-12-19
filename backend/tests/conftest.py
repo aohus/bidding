@@ -107,3 +107,16 @@ def make_http_status_error(status_code: int) -> httpx.HTTPStatusError:
         request=MagicMock(),
         response=mock_response,
     )
+
+
+@pytest.fixture(autouse=True)
+def _fixed_license_catalog():
+    """DB 를 쓰지 않는 단위 테스트에서는 업종 목록을 빈 목록으로 고정한다 (DB 조회 없음).
+
+    integration/conftest.py 가 같은 성격의 fixture 로 캐시를 비워 실제 DB 에서 읽게 한다.
+    """
+    from app.services import license_catalog
+
+    license_catalog.set_catalog(license_catalog.LicenseCatalog(entries=[], names=frozenset()))
+    yield
+    license_catalog.clear_catalog()

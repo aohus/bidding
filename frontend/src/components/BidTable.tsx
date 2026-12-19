@@ -4,6 +4,8 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { BidItem } from '@/types/bid';
 import { ChevronLeft, ChevronRight, ChevronUp, ChevronDown, ChevronsUpDown, Loader2, Heart, CheckCircle2 } from 'lucide-react';
+import { LicenseGroupsCell } from './LicenseGroupsCell';
+import { SubsiCnsttysCell } from './SubsiCnsttysCell';
 
 // 공동도급 의무지역 배지의 상세 텍스트 (title 툴팁과 스크린리더용 sr-only 텍스트에 공용)
 const jntcontrctDutyRgnDetail = (bid: BidItem): string => {
@@ -33,6 +35,8 @@ interface BidTableProps {
   onSort: (field: string) => void;
   bookmarkMap?: Map<string, BookmarkInfo>;
   onBookmarkToggle?: (bid: BidItem, status: 'interested' | 'bid_completed') => void;
+  /** 부공종으로 검색했으면 그 업종들 — 있으면 부공종 열을 보여준다. */
+  subsiTerms?: string[];
 }
 
 export default function BidTable({
@@ -50,7 +54,9 @@ export default function BidTable({
   onSort,
   bookmarkMap,
   onBookmarkToggle,
+  subsiTerms = [],
 }: BidTableProps) {
+  const showSubsi = subsiTerms.length > 0;
   const formatPrice = (price: string) => {
     const num = parseFloat(price || '0');
     if (num >= 100000000) {
@@ -166,8 +172,9 @@ export default function BidTable({
               <SortableHead field="presmptPrce" className="w-[80px]">추정가</SortableHead>
               <SortableHead field="bidClseDt" className="w-[88px]">마감일시</SortableHead>
               <TableHead className="w-[90px] whitespace-nowrap">계약방법</TableHead>
-              <TableHead className="w-[130px] whitespace-nowrap">허용업종</TableHead>
+              <TableHead className="w-[200px] whitespace-nowrap">허용업종</TableHead>
               <TableHead className="w-[110px]">참가지역</TableHead>
+              {showSubsi && <TableHead className="w-[170px] whitespace-nowrap">부공종</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -284,23 +291,8 @@ export default function BidTable({
                     ) : '-'}
                   </TableCell>
                   <TableCell className="text-sm whitespace-nowrap">{bid.cntrctCnclsMthdNm || ''}</TableCell>
-                  <TableCell className="text-sm whitespace-nowrap">
-                    {bid.permsnIndstrytyListNms ? (
-                      <span title={bid.permsnIndstrytyListNms}>
-                        {bid.permsnIndstrytyListNms.length > 12
-                          ? `${bid.permsnIndstrytyListNms.substring(0, 12)}…`
-                          : bid.permsnIndstrytyListNms}
-                      </span>
-                    ) : (
-                      <span className="text-muted-foreground">-</span>
-                    )}
-                    {bid.indstrytyMfrcFldListNms && (
-                      <p className="text-xs text-orange-600 mt-0.5" title={bid.indstrytyMfrcFldListNms}>
-                        {bid.indstrytyMfrcFldListNms.length > 12
-                          ? `${bid.indstrytyMfrcFldListNms.substring(0, 12)}…`
-                          : bid.indstrytyMfrcFldListNms}
-                      </p>
-                    )}
+                  <TableCell className="text-sm">
+                    <LicenseGroupsCell bid={bid} />
                   </TableCell>
                   <TableCell className="text-sm">
                     {bid.prtcptPsblRgnNms ? (
@@ -309,6 +301,11 @@ export default function BidTable({
                       <span className="text-muted-foreground">-</span>
                     )}
                   </TableCell>
+                  {showSubsi && (
+                    <TableCell className="text-sm">
+                      <SubsiCnsttysCell subsiCnsttys={bid.subsiCnsttys} terms={subsiTerms} />
+                    </TableCell>
+                  )}
                 </TableRow>
               );
             })}

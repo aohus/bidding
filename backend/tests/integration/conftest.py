@@ -36,6 +36,16 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+@pytest.fixture(autouse=True)
+def _fresh_license_catalog():
+    """업종 목록 캐시는 프로세스 전역 — 테스트마다 비워 각 트랜잭션의 데이터로 다시 읽게 한다."""
+    from app.services import license_catalog
+
+    license_catalog.clear_catalog()
+    yield
+    license_catalog.clear_catalog()
+
+
 @pytest_asyncio.fixture
 async def db():
     engine = create_async_engine(TEST_DATABASE_URL)

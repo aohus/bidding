@@ -35,6 +35,16 @@ from app.schemas.bid import (
     SubsiCnsttyItem,
 )
 
+from app.services import license_catalog
+from app.services.license_groups import (
+    HeldLicense,
+    build_license_groups,
+    license_name,
+    normalize_mfrc_term,
+    parse_held_licenses,
+    parse_mfrc,
+)
+
 logger = logging.getLogger(__name__)
 
 ATTACHMENT_CACHE_TTL = timedelta(hours=24)
@@ -127,8 +137,14 @@ def _region_exists(model, name_col, location_name: str):
     )
 
 
+# 쉼표 구분 검색어 상한 — 수천 개 항목으로 거대한 OR/EXISTS 쿼리를 만들지 못하게.
+MAX_FILTER_TERMS = 30
+MAX_TERM_LENGTH = 100
+
+
 def _split_terms(value: Optional[str]) -> List[str]:
-    return [t.strip() for t in (value or "").split(",") if t.strip()]
+    terms = [t.strip()[:MAX_TERM_LENGTH] for t in (value or "").split(",") if t.strip()]
+    return terms[:MAX_FILTER_TERMS]
 
 
 def _ilike_any(column, terms: List[str]):
@@ -162,6 +178,79 @@ def _main_field_condition(mfrc_terms: List[str], industries: List[str]):
         select(scoped.bid_ntce_no).where(*scope, or_(unspecified, _ilike_any(raw, mfrc_terms)))
     )
     return or_(~any_scoped_row, acceptable_row)
+
+
+def _name_matches(lic, h: HeldLicense):
+    """면허 행의 업종명(또는 허용업종목록)이 보유 업종과 맞는가.
+
+    목록에 있는 실제 등록기준 명은 정확히 일치 — '전기공사업' 이 '해외건설업(전기공사업)' 에
+    걸리지 않게. 목록에 없는 값(예전 직접 입력)은 부분일치.
+    """
+    lcns = func.coalesce(lic.lcns_lmt_nm, "")
+    permsn = func.coalesce(lic.permsn_indstryty_list, "")
+    if not h.exact:
+        return or_(_ilike_any(lcns, [h.name]), _ilike_any(permsn, [h.name]))
+    name_part = func.regexp_replace(lcns, "/[^/]*$", "")
+    return or_(
+        name_part == h.name,
+        permsn == h.name,
+        permsn.like(f"%[{escape_like(h.name)}/%", escape="\\"),
+    )
+
+
+def _row_satisfied(lic, held: List[HeldLicense]):
+    """면허 행 하나를 보유 업종 중 하나로 충족하는가.
+
+    업종명이 맞고, 그 보유 업종에 주력이 지정됐다면 행의 주력분야가 비었거나 그 주력을 포함해야 한다.
+    NULL 은 '' 로 바꿔 NOT 이 NULL 로 새지 않게 한다.
+    """
+    raw_mfrc = func.coalesce(lic.indstryty_mfrc_fld_list, "")
+    options = []
+    for h in held:
+        cond = _name_matches(lic, h)
+        if h.mfrc:
+            cond = and_(cond, or_(func.btrim(raw_mfrc, "[] ") == "", _ilike_any(raw_mfrc, list(h.mfrc))))
+        options.append(cond)
+    return or_(*options)
+
+
+def _subsi_condition(terms: List[str], known_names: frozenset):
+    """부공종에 이 업종이 있는 공고. 목록에 있는 이름은 정확히 일치."""
+    sub = aliased(BidSubsiCnstty)
+    exact = [t for t in terms if t in known_names]
+    partial = [t for t in terms if t not in known_names]
+    conds = []
+    if exact:
+        conds.append(sub.subsi_cnstty_nm.in_(exact))
+    if partial:
+        conds.append(_ilike_any(sub.subsi_cnstty_nm, partial))
+    return exists(select(sub.bid_ntce_no).where(_same_notice(sub), or_(*conds)))
+
+
+def _has_name(lic):
+    """업종명이 있는 면허 행. 이름 없는 행은 판정에서 무시한다 (화면에서도 빠지는 행)."""
+    return or_(
+        func.coalesce(lic.lcns_lmt_nm, "") != "",
+        func.coalesce(lic.permsn_indstryty_list, "") != "",
+    )
+
+
+def _held_license_condition(held: List[HeldLicense]):
+    """보유 업종으로 참가 가능한 공고: 면허제한 그룹 하나의 모든 면허를 보유 업종으로 채운다.
+
+    그룹(lmt_grp_no)끼리는 OR, 같은 그룹 안 면허끼리는 AND.
+    그룹은 이름 있는 행이 하나 이상이어야 한다 (이름 없는 행만 있는 그룹이 공짜로 통과하지 않게).
+    """
+    grp = aliased(BidLicenseLimit)
+    member = aliased(BidLicenseLimit)
+    unmet = exists(select(member.bid_ntce_no).where(
+        member.bid_ntce_no == grp.bid_ntce_no,
+        member.bid_ntce_ord == grp.bid_ntce_ord,
+        member.lmt_grp_no == grp.lmt_grp_no,
+        _has_name(member),
+        ~_row_satisfied(member, held),
+    ))
+    return exists(select(grp.bid_ntce_no).where(_same_notice(grp), _has_name(grp), ~unmet))
 
 
 class BidDataService:
@@ -264,40 +353,31 @@ class BidDataService:
                     ),
                 ))
 
-        # 업종명 필터 (면허제한명 + 허용업종목록 기반, EXISTS)
-        # 엄격 필터: 지정한 업종에 매칭되는 공고만 남긴다. 허용업종 정보가
-        # 아예 없는 공고는 결과에서 제외한다. (참가가능지역 필터는 "전체"
+        # 업종 필터 = 보유 업종으로 참가 가능한 공고 (면허제한 그룹 판정)
+        #           OR 부공종에 입력한 업종이 있는 공고 (공동수급·하도급 기회).
+        # 면허제한 정보가 아예 없는 공고는 업종 쪽에서 제외된다. (참가가능지역 필터는 "전체"
         # sentinel 행이 실제로 존재해 탈출구가 정상 동작하지만, 면허제한은
         # 정보 없는 공고에 행 자체가 없어 탈출구가 "정보 없음=모두 통과"로
         # 새기 때문에 업종 필터에서는 탈출구를 두지 않는다.)
         industries = _split_terms(params.indstrytyNm)
-        if industries:
-            LicAlias = aliased(BidLicenseLimit)
-            query = query.where(exists(
-                select(LicAlias.bid_ntce_no).where(
-                    _same_notice(LicAlias),
-                    _license_matches(LicAlias, industries),
-                )
-            ))
-
-        # 부공종 필터: 업종 AND 부공종
+        mfrc_terms = [normalize_mfrc_term(t) for t in _split_terms(params.mfrcFldNm)]
         subsi_terms = _split_terms(params.subsiCnsttyNm)
+        known_names = (
+            (await license_catalog.get_catalog(db)).names
+            if industries or subsi_terms else frozenset()
+        )
+        eligibility = []
+        if industries:
+            held = parse_held_licenses(industries, mfrc_terms, known_names)
+            eligibility.append(_held_license_condition(held))
+        elif mfrc_terms:
+            # 주력분야만 입력(업종 없음): 주력분야가 이 값이거나 지정 없는 공고.
+            # 면허제한 정보가 아예 없는 공고도 '주력분야 미지정' 으로 보고 통과.
+            eligibility.append(_main_field_condition(mfrc_terms, []))
         if subsi_terms:
-            SubAlias = aliased(BidSubsiCnstty)
-            query = query.where(exists(
-                select(SubAlias.bid_ntce_no).where(
-                    _same_notice(SubAlias),
-                    _ilike_any(SubAlias.subsi_cnstty_nm, subsi_terms),
-                )
-            ))
-
-        # 주력분야 필터. 업종이 통합돼(예: 조경식재ㆍ시설물공사업) 업종만으로는
-        # 식재/시설물을 구분할 수 없어 면허 주력분야('[1^조경식재공사]')로 거른다.
-        # 업종에 맞는 면허 행 중 주력분야가 비었거나 입력값을 포함하는 행이 있으면 통과.
-        # 면허제한 정보가 아예 없는 공고도 '주력분야 미지정' 으로 보고 통과.
-        mfrc_terms = _split_terms(params.mfrcFldNm)
-        if mfrc_terms:
-            query = query.where(_main_field_condition(mfrc_terms, industries))
+            eligibility.append(_subsi_condition(subsi_terms, known_names))
+        if eligibility:
+            query = query.where(or_(*eligibility))
 
         # 추정가격 범위 필터
         if params.presmptPrceBgn:
@@ -438,31 +518,27 @@ class BidDataService:
         # 면허제한명 + 허용업종목록 + 주력분야 — sort + dedup 으로 결정적 직렬화
         lic_query = select(
             BidLicenseLimit.bid_ntce_no,
+            BidLicenseLimit.bid_ntce_ord,
+            BidLicenseLimit.lmt_grp_no,
+            BidLicenseLimit.lmt_sno,
             BidLicenseLimit.lcns_lmt_nm,
             BidLicenseLimit.permsn_indstryty_list,
             BidLicenseLimit.indstryty_mfrc_fld_list,
         ).where(
             BidLicenseLimit.bid_ntce_no.in_(bid_nos)
         )
-        lic_result = await db.execute(lic_query)
-        lic_rows = lic_result.all()
+        lic_rows = (await db.execute(lic_query)).all()
+        # 그룹 구조 (허용업종 표시용, 공고 차수별)
+        lic_groups = build_license_groups(lic_rows)
 
+        # 평면 직렬화 — 사정율 통계 그룹 키(estimate_rate.py)와 같은 형태여야 해서 유지
         lic_map: dict[str, list[str]] = {}
         mfrc_map: dict[str, list[str]] = {}
-        for row in lic_rows:
-            bid_no = row[0]
-            # lcns_lmt_nm: "조경식재ㆍ시설물공사업/4993" → "조경식재ㆍ시설물공사업"
-            if row[1]:
-                name = row[1].rsplit("/", 1)[0] if "/" in row[1] else row[1]
+        for bid_no, _ord, _grp, _sno, lcns, permsn, mfrc in lic_rows:
+            name = license_name(lcns, permsn)
+            if name:
                 lic_map.setdefault(bid_no, []).append(name)
-            elif row[2]:
-                lic_map.setdefault(bid_no, []).append(row[2])
-            # indstryty_mfrc_fld_list: "[1^철근·콘크리트공사]" → "철근·콘크리트공사"
-            if row[3]:
-                raw = row[3].strip("[]")
-                fields = [f for f in raw.split("^") if f and not f.isdigit()]
-                for f in fields:
-                    mfrc_map.setdefault(bid_no, []).append(f)
+            mfrc_map.setdefault(bid_no, []).extend(parse_mfrc(mfrc))
         for k in lic_map:
             lic_map[k] = sorted(set(lic_map[k]))
         for k in mfrc_map:
@@ -531,6 +607,7 @@ class BidDataService:
             data["indstrytyMfrcFldListNms"] = ", ".join(
                 mfrc_map.get(notice.bid_ntce_no, [])
             )
+            data["lcnsLmtGrps"] = lic_groups.get(key, [])
             incntv_names = sorted(set(incntv_map.get(key, [])))
             jnt_names = sorted(set(jnt_map.get(key, [])))
             data["incntvRgnNms"] = ", ".join(incntv_names)

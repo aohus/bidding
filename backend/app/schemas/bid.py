@@ -9,7 +9,7 @@ class BidSearchParams(BaseModel):
     inqryEndDt: str  # YYYYMMDDHHMM
     prtcptLmtRgnNm: Optional[str] = None # 입찰참가제한지역명
     cnstrtsiteRgnNm: Optional[str] = None # 공사현장지역명
-    indstrytyNm: Optional[str] = None # 업종명
+    indstrytyNm: Optional[str] = None # 보유 업종 쉼표구분 — 참가 가능한 공고만. '업종(주력)' 표기 가능
     indstrytyCd: Optional[str] = None # 업종코드
     presmptPrceBgn: Optional[str] = None # 추정가격범위시작
     presmptPrceEnd: Optional[str] = None  # 추정가격범위끝
@@ -31,6 +31,29 @@ class BidSearchParams(BaseModel):
 class SubsiCnsttyInfo(BaseModel):
     nm: str
     evlRt: Optional[str] = None
+
+
+class LicenseLimitInfo(BaseModel):
+    nm: str  # 면허명 ('조경식재ㆍ시설물공사업')
+    mfrcFlds: List[str] = []  # 해당 면허의 주력분야 (빈 목록 = 미지정)
+
+
+class LicenseGroupInfo(BaseModel):
+    """면허제한 그룹. 그룹끼리는 OR, 그룹 안 면허끼리는 AND."""
+    grpNo: str
+    lcnss: List[LicenseLimitInfo]
+
+
+class LicenseCatalogEntry(BaseModel):
+    """업종 목록 항목 — 면허제한/부공종 데이터에 실제로 나온 등록기준 업종명."""
+    nm: str
+    code: Optional[str] = None  # 업종코드 ('4993')
+    mfrcFlds: List[str] = []  # 이 업종 공고에 쓰인 주력분야
+    cnt: int = 0  # 등장 횟수 (많이 쓰인 순 정렬용)
+
+
+class LicenseCatalogResponse(BaseModel):
+    items: List[LicenseCatalogEntry]
 
 
 class BidItem(BaseModel):
@@ -88,6 +111,7 @@ class BidItem(BaseModel):
     prtcptPsblRgnNms: Optional[str] = None # 참가가능지역명 (검색결과용, 쉼표구분)
     permsnIndstrytyListNms: Optional[str] = None # 허용업종목록 (검색결과용, 쉼표구분)
     indstrytyMfrcFldListNms: Optional[str] = None # 주력분야목록 (검색결과용, 쉼표구분)
+    lcnsLmtGrps: Optional[List[LicenseGroupInfo]] = None # 면허제한 그룹 구조 (허용업종 표시용)
     # 02 API 전환: 읽기 시점에 계산되는 부속 데이터
     incntvRgnNms: Optional[str] = None # 가산지역명 (쉼표구분)
     jntcontrctDutyRgnNms: Optional[str] = None # 공동도급의무지역명 (쉼표구분)
