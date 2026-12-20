@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     # 신규공고 매칭은 DB 만 사용하고 알림 켠 저장검색만 대상이라 기본 활성.
     ENABLE_ALERT_MATCHER: bool = True
 
+    # 추천 사정율 밴드 월간 재계산 (app/services/bid_strategy_scheduler.py)
+    # 빠진 예정가격 보강에 나라장터 API 를 월 최대 STRATEGY_BAND_MAX_RESERVE_FETCHES 회 호출.
+    ENABLE_STRATEGY_BAND_JOB: bool = True
+    STRATEGY_BAND_MAX_RESERVE_FETCHES: int = 300
+
     # Reserve-price one-shot backfill (배포 시 자동 실행)
     # 둘 다 비어있지 않을 때만 startup 시 1회 백필 + mv REFRESH 수행.
     # 완료 후 ON_DUPLICATE_SKIP 으로 동일 윈도우 재실행은 자동 skip 됨.
