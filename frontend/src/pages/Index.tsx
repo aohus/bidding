@@ -341,6 +341,12 @@ export default function Index() {
           setIsCalculatorOpen(false);
           loadBookmarks();
         }}
+        bookmark={selectedBid ? bookmarkMap.get(selectedBid.bidNtceNo) : null}
+        onBookmarkSaved={(saved) => {
+          if (!selectedBid) return;
+          const bidNtceNo = selectedBid.bidNtceNo;
+          setBookmarkMap(prev => new Map(prev).set(bidNtceNo, saved));
+        }}
       />
     </div>
   );

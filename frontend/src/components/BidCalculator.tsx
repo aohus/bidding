@@ -8,6 +8,7 @@ import { calculateOptimalBidPrice } from '@/lib/bidCalculations';
 import { describeBandBasis } from '@/lib/bidStrategy';
 import { useStrategyBand } from '@/hooks/useStrategyBand';
 import { backendApi } from '@/lib/backendApi';
+import { BookmarkStatus, ExistingBookmark, bookmarkSaveMessage, saveBookmark } from '@/lib/bookmarkSave';
 import { Calculator, ExternalLink, Info, Star, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import EstimateRateDistributionDialog from '@/components/EstimateRateDistributionDialog';
@@ -20,9 +21,20 @@ interface BidCalculatorProps {
   aValueItem: BidAValueItem | null;
   isOpen: boolean;
   onClose: () => void;
+  /** 이 공고의 기존 북마크. 있으면 저장 시 새로 만들지 않고 상태·투찰가를 갱신한다. */
+  bookmark?: ExistingBookmark | null;
+  /** 저장 직후 북마크 상태 — 부모가 bookmark prop 을 최신으로 유지하도록 알린다. */
+  onBookmarkSaved?: (bookmark: ExistingBookmark) => void;
 }
 
-export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidCalculatorProps) {
+export default function BidCalculator({
+  bid,
+  aValueItem,
+  isOpen,
+  onClose,
+  bookmark,
+  onBookmarkSaved,
+}: BidCalculatorProps) {
   const [showBidPriceInput, setShowBidPriceInput] = useState(false);
   const [bidPriceInput, setBidPriceInput] = useState('');
   const [bookmarkSaving, setBookmarkSaving] = useState(false);
@@ -59,16 +71,18 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
     };
   }, [bid, isOpen]);
 
-  const handleSaveBookmark = async (status: 'interested' | 'bid_completed', bidPrice?: number) => {
+  const handleSaveBookmark = async (status: BookmarkStatus, bidPrice?: number) => {
     if (!bid) return;
     try {
       setBookmarkSaving(true);
-      await backendApi.createBookmark(bid.bidNtceNo, bid.bidNtceNm, {
-        status,
-        bid_price: bidPrice,
-        bid_notice_ord: bid.bidNtceOrd,
-      });
-      toast.success(status === 'interested' ? '관심공고로 저장했습니다' : '투찰완료로 저장했습니다');
+      const result = await saveBookmark(backendApi, bid, bookmark, status, bidPrice);
+      const message = bookmarkSaveMessage(result);
+      if (result.outcome === 'unchanged') {
+        toast.info(message);
+      } else {
+        toast.success(message);
+      }
+      onBookmarkSaved?.(result.bookmark);
       setShowBidPriceInput(false);
       setBidPriceInput('');
     } catch (error: unknown) {

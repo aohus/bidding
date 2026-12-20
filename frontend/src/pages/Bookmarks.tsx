@@ -46,6 +46,7 @@ import { toast } from 'sonner';
 import Header from '@/components/Header';
 import BidResultDialog from '@/components/BidResultDialog';
 import BidCalculator from '@/components/BidCalculator';
+import { ExistingBookmark } from '@/lib/bookmarkSave';
 import BookmarkPagination from '@/components/dashboard/BookmarkPagination';
 import { useNavigate } from 'react-router-dom';
 import { BidItem, BidAValueItem, BookmarkWithStatus, BookmarkSortField } from '@/types/bid';
@@ -83,6 +84,7 @@ export default function Dashboard() {
   // BidCalculator popup state
   const [calcBid, setCalcBid] = useState<BidItem | null>(null);
   const [calcAValue, setCalcAValue] = useState<BidAValueItem | null>(null);
+  const [calcBookmark, setCalcBookmark] = useState<ExistingBookmark | null>(null);
   const [calcOpen, setCalcOpen] = useState(false);
   const [calcLoading, setCalcLoading] = useState(false);
 
@@ -169,6 +171,7 @@ export default function Dashboard() {
       }
       setCalcBid(bid);
       setCalcAValue(aValue);
+      setCalcBookmark({ bookmarkId: bookmark.bookmark_id, status: bookmark.status });
       setCalcOpen(true);
       toast.dismiss(toastId);
     } catch {
@@ -316,6 +319,8 @@ export default function Dashboard() {
       {/* Bid Calculator Popup */}
       <BidCalculator
         bid={calcBid}
+        bookmark={calcBookmark}
+        onBookmarkSaved={setCalcBookmark}
         aValueItem={calcAValue}
         isOpen={calcOpen}
         onClose={() => {
