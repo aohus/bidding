@@ -1,7 +1,7 @@
 import uuid
 
 from app.db.database import Base
-from sqlalchemy import Boolean, Column, DateTime, Index, Integer, PrimaryKeyConstraint, String, BigInteger, Text
+from sqlalchemy import Boolean, Column, DateTime, Float, Index, Integer, PrimaryKeyConstraint, String, BigInteger, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 from sqlalchemy.sql.expression import false as sa_false
@@ -190,6 +190,31 @@ class BidReservePrice(Base):
     rl_openg_dt = Column(String(20), nullable=True)
     data = Column(JSONB, nullable=True)
     fetched_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class BidStrategyBand(Base):
+    """월 1회 재계산한 추천 사정율 밴드. 가장 최근 행이 현재 적용 밴드.
+
+    밴드 값은 예비가격 범위 R(%) 대비 비율: 사정율 = 1 + ratio × R / 100.
+    edge = 밴드 안에 고르게 투찰했을 때 기대 낙찰 ÷ 공정몫(1/참여자수).
+    """
+    __tablename__ = "bid_strategy_bands"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    computed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+    window_from = Column(String(12), nullable=False)   # 표본 개찰일시 시작 YYYYMMDDHHMM
+    window_to = Column(String(12), nullable=False)
+    sample_bids = Column(Integer, nullable=False)
+    low_ratio = Column(Float, nullable=False)
+    high_ratio = Column(Float, nullable=False)
+    target_ratio = Column(Float, nullable=False)
+    applied = Column(Boolean, nullable=False, server_default=sa_false())  # 이번 계산에서 밴드를 교체했는지
+    active_edge = Column(Float, nullable=True)
+    best_low_ratio = Column(Float, nullable=True)
+    best_high_ratio = Column(Float, nullable=True)
+    best_edge = Column(Float, nullable=True)
+    center_edge = Column(Float, nullable=True)
+    report = Column(JSONB, nullable=True)   # 참여자 수 구간별 성과, 예정가격 보강 통계
 
 
 class DataSyncLog(Base):

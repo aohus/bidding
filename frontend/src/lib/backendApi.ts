@@ -1,7 +1,7 @@
 import { AuthService } from './auth';
 import { buildExternalBidQuery } from './externalBidQuery';
 import type { BidType } from './bidType';
-import { BidSearchParams, BidApiResponse, LicenseCatalogEntry, BidAValueItem, BidItem, BidAttachmentsResponse, PrtcptPsblRgnItem, UserLocation, BookmarkWithStatus, BidResultResponse, BusinessProfile, PaginatedBookmarks, BookmarkSortField, BookmarkSortDir, BookmarkOpengStatus, EstimateRateResponse, EstimateRateDistributionResponse } from '@/types/bid';
+import { BidSearchParams, BidApiResponse, LicenseCatalogEntry, BidAValueItem, BidItem, BidAttachmentsResponse, PrtcptPsblRgnItem, UserLocation, BookmarkWithStatus, BidResultResponse, BusinessProfile, PaginatedBookmarks, BookmarkSortField, BookmarkSortDir, BookmarkOpengStatus, EstimateRateResponse, EstimateRateDistributionResponse, StrategyBandResponse } from '@/types/bid';
 import type { ApiKey, ApiKeyCreated, SavedSearch, SavedSearchAlertUpdate } from '@/types/alert';
 import type {
   ExternalBidListResponse,
@@ -501,6 +501,15 @@ class BackendApiService {
 
     if (!response.ok) {
       throw new Error('사정율 분포 조회 실패');
+    }
+    return response.json();
+  }
+
+  async getStrategyBand(): Promise<StrategyBandResponse> {
+    const url = `${window.location.origin}${API_BASE_URL}/bids/strategy-band`;
+    const response = await this.authFetch(url, { headers: this.getAuthHeaders() });
+    if (!response.ok) {
+      throw new Error('추천 밴드 조회 실패');
     }
     return response.json();
   }

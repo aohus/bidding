@@ -2,11 +2,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from app.core.config import settings
-from app.api import auth, preferences, bids, notifications, locations, profile, estimate_rate, external_bids, alert_keys, alerts
+from app.api import auth, preferences, bids, notifications, locations, profile, estimate_rate, strategy_band, external_bids, alert_keys, alerts
 from app.services.scheduler import notification_scheduler
 from app.services.bid_sync_scheduler import bid_sync_scheduler
 from app.services.external_bid_sync_scheduler import external_bid_sync_scheduler
 from app.services.alert_scheduler import alert_scheduler
+from app.services.bid_strategy_scheduler import bid_strategy_scheduler
 import asyncio
 import logging
 
@@ -40,6 +41,11 @@ async def lifespan(app: FastAPI):
     if alert_scheduler.enabled_jobs():
         asyncio.create_task(alert_scheduler.start())
         logger.info("Alert scheduler started")
+
+    # Startup: 추천 사정율 밴드 월간 재계산
+    if settings.ENABLE_STRATEGY_BAND_JOB:
+        asyncio.create_task(bid_strategy_scheduler.start())
+        logger.info("Strategy band scheduler started")
 
     # Startup: One-shot reserve_price backfill (env-driven)
     if settings.RESERVE_PRICE_BACKFILL_FROM and settings.RESERVE_PRICE_BACKFILL_TO:
@@ -77,6 +83,9 @@ async def lifespan(app: FastAPI):
 
     await alert_scheduler.stop()
 
+    if settings.ENABLE_STRATEGY_BAND_JOB:
+        await bid_strategy_scheduler.stop()
+
 
 app = FastAPI(
     title="Bidding Notification System API",
@@ -104,6 +113,7 @@ app.include_router(bids.router)
 # /external-bids 프리픽스. /bids 아래가 아닌 이유는 external_bids.py 주석 참조.
 app.include_router(external_bids.router)
 app.include_router(estimate_rate.router)
+app.include_router(strategy_band.router)
 app.include_router(notifications.router)
 app.include_router(locations.router)
 app.include_router(profile.router)

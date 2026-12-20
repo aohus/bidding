@@ -133,6 +133,7 @@ export interface BidAttachmentsResponse {
 
 
 export type ReserveRateSource = 'group_avg' | 'group_median' | 'fallback_default';
+export type TargetRateSource = 'strategy_band' | 'manual';
 
 export interface EstimateRateResponse {
   expected_reserve_rate: number;
@@ -141,6 +142,18 @@ export interface EstimateRateResponse {
   matched_keys: string[];
   p25?: number | null;
   p75?: number | null;
+}
+
+/** 월 1회 재계산되는 추천 사정율 밴드 (예비가격 범위 R 대비 비율) */
+export interface StrategyBandResponse {
+  low_ratio: number;
+  high_ratio: number;
+  target_ratio: number;
+  source: 'computed' | 'default';
+  computed_at?: string | null;
+  sample_bids?: number | null;
+  current_edge?: number | null; // 현재 밴드의 낙찰확률 (공정몫 1/N 대비 배수)
+  center_edge?: number | null;  // 사정율 100% 부근 투찰의 낙찰확률 (비교용)
 }
 
 export interface EstimateRateDistributionItem {
@@ -167,14 +180,19 @@ export type BidCalculationResult =
       ok: true;
       optimalBidPrice: number;        // 추천 투찰금액 (원)
       estimatedLowerBound: number;    // 추정 낙찰하한가 (원)
-      confidenceRange: { low: number; high: number };
+      recommendedRange: { low: number; high: number }; // 추천 투찰 구간 (밴드 양끝 사정율의 낙찰하한가)
+      reserveRateBand: { low: number; high: number };  // 추천 사정율 밴드 (예: 0.9825 ~ 0.9925)
+      reserveRangePercent: number;    // 예비가격 범위 R (±R%)
+      reserveRangeAssumed: boolean;   // 공고에 범위 정보가 없어 ±3% 로 가정했는지
       basisAmount: number;            // 기초금액 (또는 배정예산금액 fallback)
       usedFallback: boolean;          // 배정예산금액을 기초금액 대신 사용했는지
       aValue: number;                 // A값
       lowerLimitRate: number;         // 낙찰하한율 (%)
       expectedPresumedPrice: number;  // 추정 예정가격 (= basisAmount × expectedReserveRate)
-      expectedReserveRate: number;    // 예상 사정율 (0.97~1.03 권장, default 1.0)
-      reserveRateSource: ReserveRateSource; // 사정율 출처
+      expectedReserveRate: number;    // 목표 사정율 (기본: 경쟁 밀집 회피 밴드의 목표)
+      bidRate: number;                // 투찰률 (%) = 추천 투찰금액 ÷ 추정 예정가격 (나라장터 개찰결과와 같은 정의)
+      basisBidRate: number;           // 기초금액 대비 투찰률 (%) = 추천 투찰금액 ÷ 기초금액 (참고용)
+      targetRateSource: TargetRateSource; // 목표 사정율 출처
       margin: string;                 // "없음" | "+1,000원" 등 (동적)
       note: string;                   // 전략 설명 (동적)
     }
