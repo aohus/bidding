@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint --quiet ./src",
+    "test": "vitest run",
     "preview": "vite preview"
   },
   "dependencies": {
