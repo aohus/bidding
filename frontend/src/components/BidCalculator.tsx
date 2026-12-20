@@ -3,8 +3,10 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { BidAValueItem, BidItem, ReserveRateSource } from '@/types/bid';
+import { BidAValueItem, BidItem } from '@/types/bid';
 import { calculateOptimalBidPrice } from '@/lib/bidCalculations';
+import { describeBandBasis } from '@/lib/bidStrategy';
+import { useStrategyBand } from '@/hooks/useStrategyBand';
 import { backendApi } from '@/lib/backendApi';
 import { Calculator, ExternalLink, Info, Star, CheckCircle } from 'lucide-react';
 import { toast } from 'sonner';
@@ -24,16 +26,13 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
   const [showBidPriceInput, setShowBidPriceInput] = useState(false);
   const [bidPriceInput, setBidPriceInput] = useState('');
   const [bookmarkSaving, setBookmarkSaving] = useState(false);
-  const [reserveRate, setReserveRate] = useState<{
-    value: number;
-    source: ReserveRateSource;
-    sampleSize: number;
-    matchedKeys: string[];
-  } | null>(null);
+  // 유사 공고 사정율 표본 수 — '과거 분포' 보기 버튼 노출용 (추천가 계산에는 쓰지 않음)
+  const [distributionSampleSize, setDistributionSampleSize] = useState(0);
   const [distributionOpen, setDistributionOpen] = useState(false);
+  const strategyBand = useStrategyBand(isOpen);
 
   useEffect(() => {
-    setReserveRate(null);
+    setDistributionSampleSize(0);
     if (!bid || !isOpen) {
       return;
     }
@@ -50,12 +49,7 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
       })
       .then((res) => {
         if (cancelled) return;
-        setReserveRate({
-          value: res.expected_reserve_rate,
-          source: res.source,
-          sampleSize: res.sample_size,
-          matchedKeys: res.matched_keys,
-        });
+        setDistributionSampleSize(res.sample_size);
       })
       .catch(() => {
         if (cancelled) return;
@@ -110,9 +104,10 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
     fallbackBasisAmount: bid.asignBdgtAmt,
     aValueItem,
     sucsfbidLwltRate: bid.sucsfbidLwltRate,
-    expectedReserveRate: reserveRate?.value,
-    reserveRateSource: reserveRate?.source,
+    sucsfbidMthdNm: bid.sucsfbidMthdNm,
+    strategyBand: strategyBand.ratios,
   });
+  const bandBasis = describeBandBasis(strategyBand);
 
   const formatPrice = (price: string | undefined) => {
     const num = parseFloat(price || '0');
@@ -239,13 +234,6 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
                       <p className="text-amber-700">기초금액 미공개로 배정예산금액을 사용했습니다. 참고용으로만 활용하세요.</p>
                     </div>
                   )}
-                  {/* 사정율 fallback 경고 */}
-                  {result.reserveRateSource === 'fallback_default' && (
-                    <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-sm">
-                      <p className="font-semibold text-amber-800">사정율 데이터 없음 (100% 가정)</p>
-                      <p className="text-amber-700">유사 공고 사정율 데이터가 없어 100%로 가정했습니다. 실제 사정율은 다를 수 있습니다.</p>
-                    </div>
-                  )}
                   {/* 추천 투찰금액 */}
                   <div className="p-5 bg-blue-600 text-white rounded-xl shadow-inner text-center">
                     <p className="text-sm text-blue-200 mb-1">추천 투찰금액 (추정치)</p>
@@ -262,15 +250,20 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
                       {`${result.note} (마진 ${result.margin})`}
                     </p>
                     <p className="mt-2 text-[11px] text-blue-200/80">
-                      투찰률은 추정 예정가격(기초금액 × 예상 사정율) 대비입니다. 예정가격은 개찰 시 확정되므로 실제 투찰률·낙찰하한가는 다를 수 있습니다.
+                      투찰률은 추정 예정가격(기초금액 × 목표 사정율) 대비입니다. 예정가격은 개찰 시 추첨으로 확정되므로 실제 투찰률·낙찰하한가는 다를 수 있습니다.
                     </p>
                   </div>
 
-                  {/* 신뢰 구간 */}
+                  {/* 추천 투찰 구간 */}
                   <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-sm text-center">
-                    <p className="text-xs text-muted-foreground mb-1">사정율 ±3%p 변동 시 낙찰하한가 범위</p>
+                    <p className="text-xs text-muted-foreground mb-1">
+                      추천 투찰 구간 (사정율 {formatPct(result.reserveRateBand.low, 2)} ~ {formatPct(result.reserveRateBand.high, 2)})
+                    </p>
                     <p className="font-bold text-blue-800">
-                      {result.confidenceRange.low.toLocaleString()}원 ~ {result.confidenceRange.high.toLocaleString()}원
+                      {result.recommendedRange.low.toLocaleString()}원 ~ {result.recommendedRange.high.toLocaleString()}원
+                    </p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      경쟁 투찰이 몰리는 사정율 100% 부근을 피한 구간 · {bandBasis}
                     </p>
                   </div>
 
@@ -289,36 +282,25 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
                     <div className="p-3 bg-gray-50 rounded-lg">
                       <div className="flex items-center justify-between mb-1">
                         <p className="text-xs text-muted-foreground flex items-center gap-1">
-                          <span>예상 사정율</span>
-                          <span
-                            className={
-                              result.reserveRateSource === 'fallback_default'
-                                ? 'inline-block px-1.5 py-0.5 rounded text-[10px] bg-amber-100 text-amber-700'
-                                : 'inline-block px-1.5 py-0.5 rounded text-[10px] bg-blue-100 text-blue-700'
-                            }
-                          >
-                            {result.reserveRateSource === 'group_avg'
-                              ? '그룹 평균'
-                              : result.reserveRateSource === 'group_median'
-                                ? '그룹 중앙값'
-                                : '기본값'}
+                          <span>목표 사정율</span>
+                          <span className="inline-block px-1.5 py-0.5 rounded text-[10px] bg-blue-100 text-blue-700">
+                            {result.targetRateSource === 'manual' ? '수동' : '전략 밴드'}
                           </span>
                         </p>
-                        {reserveRate && reserveRate.sampleSize > 0 && (
+                        {distributionSampleSize > 0 && (
                           <button
                             type="button"
                             onClick={() => setDistributionOpen(true)}
                             className="text-[10px] text-blue-600 hover:underline"
                           >
-                            자세히 보기
+                            과거 분포
                           </button>
                         )}
                       </div>
                       <p className="font-bold text-gray-800">{formatPct(result.expectedReserveRate)}</p>
                       <p className="text-[10px] text-muted-foreground mt-0.5">
-                        {reserveRate && reserveRate.sampleSize > 0
-                          ? `유사 공고 ${reserveRate.sampleSize}건 중앙값 기준`
-                          : '유사 공고 표본 부족 (100% 가정)'}
+                        사정율은 추첨이라 예측 불가 · 예비가격 ±{result.reserveRangePercent}%{' '}
+                        {result.reserveRangeAssumed ? '가정 (공고 정보 없음)' : '기준'}
                       </p>
                     </div>
                     <div className="p-3 bg-gray-50 rounded-lg">
