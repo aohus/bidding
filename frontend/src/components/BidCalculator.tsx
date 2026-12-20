@@ -119,10 +119,6 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
     return num.toLocaleString();
   };
 
-  const displayedBidRate = result.ok
-    ? Number(((result.optimalBidPrice / result.basisAmount) * 100).toFixed(3))
-    : null;
-
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -255,13 +251,18 @@ export default function BidCalculator({ bid, aValueItem, isOpen, onClose }: BidC
                     <p className="text-sm text-blue-200 mb-1">추천 투찰금액 (추정치)</p>
                     <p className="text-2xl font-bold">{result.optimalBidPrice.toLocaleString()}원</p>
                     <div className="flex justify-center gap-6 mt-2 text-sm text-blue-200">
-                      <span>투찰률 {displayedBidRate?.toFixed(3)}%</span>
+                      <span title="추천 투찰금액 ÷ 추정 예정가격 (나라장터 개찰결과 투찰률과 같은 기준)">
+                        투찰률 {result.bidRate.toFixed(3)}%
+                      </span>
+                      <span className="text-blue-300" title="추천 투찰금액 ÷ 기초금액">
+                        기초대비 {result.basisBidRate.toFixed(3)}%
+                      </span>
                     </div>
                     <p className="mt-1 text-xs text-blue-300">
                       {`${result.note} (마진 ${result.margin})`}
                     </p>
                     <p className="mt-2 text-[11px] text-blue-200/80">
-                      예정가격은 개찰 전까지 비공개이므로 실제 낙찰하한가는 다를 수 있습니다.
+                      투찰률은 추정 예정가격(기초금액 × 예상 사정율) 대비입니다. 예정가격은 개찰 시 확정되므로 실제 투찰률·낙찰하한가는 다를 수 있습니다.
                     </p>
                   </div>
 

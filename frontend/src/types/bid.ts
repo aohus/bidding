@@ -174,6 +174,8 @@ export type BidCalculationResult =
       lowerLimitRate: number;         // 낙찰하한율 (%)
       expectedPresumedPrice: number;  // 추정 예정가격 (= basisAmount × expectedReserveRate)
       expectedReserveRate: number;    // 예상 사정율 (0.97~1.03 권장, default 1.0)
+      bidRate: number;                // 투찰률 (%) = 추천 투찰금액 ÷ 추정 예정가격 (나라장터 개찰결과와 같은 정의)
+      basisBidRate: number;           // 기초금액 대비 투찰률 (%) = 추천 투찰금액 ÷ 기초금액 (참고용)
       reserveRateSource: ReserveRateSource; // 사정율 출처
       margin: string;                 // "없음" | "+1,000원" 등 (동적)
       note: string;                   // 전략 설명 (동적)

@@ -10,6 +10,9 @@ import { BidCalculationResult, BidAValueItem, ReserveRateSource } from '@/types/
  * Step 5: estimatedLowerBound = round((expectedPresumedPrice - aValue) × lowerLimitRate/100 + aValue)
  * Step 6: optimalBidPrice = estimatedLowerBound + marginWon (default 0, 음수 차단)
  * Step 7: confidenceRange — 사정율 ±RESERVE_RATE_DELTA 변동 시 낙찰하한가 범위
+ * Step 8: bidRate (투찰률) = optimalBidPrice ÷ expectedPresumedPrice
+ *         나라장터 개찰결과의 투찰률(bidprcrt)은 예정가격 대비이므로 같은 분모를 쓴다.
+ *         basisBidRate 는 기초금액 대비 비율(참고용).
  */
 
 /**
@@ -25,6 +28,7 @@ const RESERVE_RATE_DELTA = 0.03;
 const RESERVE_RATE_DECIMALS = 5;
 const DEFAULT_LOWER_LIMIT_RATE = 87.745;
 const DEFAULT_MARGIN_WON = 0;
+const BID_RATE_DECIMALS = 3;
 
 function safeNum(value: string | number | undefined | null): number | null {
   if (value == null || value === '') return null;
@@ -77,6 +81,10 @@ function sanitizeMargin(value: number | undefined): number {
     return DEFAULT_MARGIN_WON;
   }
   return value;
+}
+
+function toPercent(numerator: number, denominator: number): number {
+  return Number(((numerator / denominator) * 100).toFixed(BID_RATE_DECIMALS));
 }
 
 interface CalcInput {
@@ -142,6 +150,8 @@ export function calculateOptimalBidPrice(input: CalcInput): BidCalculationResult
     expectedPresumedPrice,
     expectedReserveRate,
     reserveRateSource,
+    bidRate: toPercent(optimalBidPrice, expectedPresumedPrice),
+    basisBidRate: toPercent(optimalBidPrice, basisAmount),
     margin: buildMargin(marginWon),
     note: buildNote(marginWon),
   };

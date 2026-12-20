@@ -378,3 +378,56 @@ describe('calculateOptimalBidPrice (새 공식)', () => {
     });
   });
 });
+
+describe('투찰률 (나라장터 기준 = 투찰금액 ÷ 예정가격)', () => {
+  // 회귀: R26BK01894438 "2027년 화산체육공원 Par3, 9홀 잔디관리 공사"
+  // 계산기는 90.569% (기초금액 대비) 로 표시했지만 나라장터 개찰결과의 투찰률은
+  // 예정가격 대비라 같은 금액대가 91.4% 로 보였다.
+  const hwasanInput = () => ({
+    basisAmount: '234985000',
+    fallbackBasisAmount: undefined,
+    aValueItem: makeAValueItem({
+      bssamt: '234985000',
+      sftyMngcst: '4064081',
+      sftyChckMngcst: '0',
+      rtrfundNon: '2425866',
+      mrfnHealthInsrprm: '3791734',
+      npnInsrprm: '5009941',
+      odsnLngtrmrcprInsrprm: '498233',
+      envCnsrvcst: '0',
+      qltyMngcstAObjYn: 'Y',
+      qltyMngcst: '0',
+    }),
+    sucsfbidLwltRate: '89.745',
+  });
+
+  it('bidRate 는 추천 투찰금액 ÷ 추정 예정가격 (기초금액 대비가 아님)', () => {
+    const result = calculateOptimalBidPrice({ ...hwasanInput(), expectedReserveRate: 1.0015 });
+    if (!result.ok) throw new Error('expected ok');
+
+    const expected = Number(((result.optimalBidPrice / result.expectedPresumedPrice) * 100).toFixed(3));
+    expect(result.bidRate).toBe(expected);
+    // 기존 표시값(기초금액 대비 90.569%)과 달라야 한다
+    expect(result.bidRate).not.toBe(90.569);
+    expect(result.basisBidRate).toBe(90.569);
+  });
+
+  it('사정율을 정확히 맞히면 bidRate 가 나라장터 개찰결과 투찰률과 일치한다', () => {
+    // 실제 예정가격 232,544,150 / 기초금액 234,985,000 = 0.98961
+    const result = calculateOptimalBidPrice({ ...hwasanInput(), expectedReserveRate: 0.98961 });
+    if (!result.ok) throw new Error('expected ok');
+
+    // 나라장터와 같은 정의로 실제 예정가격 대비 투찰률 계산
+    const naraRate = Number(((result.optimalBidPrice / 232_544_150) * 100).toFixed(3));
+    expect(result.bidRate).toBeCloseTo(naraRate, 2);
+    // 1위 업체(210,326,300원)의 나라장터 투찰률 90.445% 와 낙찰하한 근처에서 일치
+    expect(result.bidRate).toBeCloseTo(90.44, 1);
+  });
+
+  it('사정율 100% (fallback) 이면 bidRate 와 basisBidRate 가 같다', () => {
+    const result = calculateOptimalBidPrice(hwasanInput());
+    if (!result.ok) throw new Error('expected ok');
+
+    expect(result.bidRate).toBe(result.basisBidRate);
+  });
+});
