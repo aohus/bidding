@@ -23,8 +23,12 @@ services:
       - bidding-internal
 
   backend:
-    # CI(.github/workflows/ci.yml)가 빌드해 홈서버 레지스트리에 push 한 이미지
+    # CI(.github/workflows/ci.yml)가 빌드해 홈서버 레지스트리에 push 한 이미지.
+    # build 는 서버에서 직접 `up --build` 할 때를 위한 대비 (빌드 결과가 같은 이름으로 태깅됨)
     image: localhost:5000/bidding-backend:latest
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
     container_name: bidding-backend
     restart: unless-stopped
     env_file:
@@ -71,6 +75,9 @@ services:
 
   frontend:
     image: localhost:5000/bidding-frontend:latest
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
     container_name: bidding-frontend
     restart: unless-stopped
     expose:
